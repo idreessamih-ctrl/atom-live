@@ -77,7 +77,7 @@ Examples: `M1: scaffold API server with Express + pg`, `M10: fix n8n import — 
 
 ### Remote
 ```
-origin = https://<token>@github.com/idreessamih-ctrl/n8n-atom.git
+origin = https://<token>@github.com/idreessamih-ctrl/atom-n8n.git
 ```
 
 ---
