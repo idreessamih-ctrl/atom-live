@@ -1,0 +1,188 @@
+# ============================================================
+# Docker Compose Configuration - Multi-Container Setup
+# ============================================================
+# This file defines the services required to run the application
+# in a production-like environment. It orchestrates the main app,
+# a PostgreSQL database, a reverse proxy (Nginx), and a Redis cache.
+#
+# VERSION: 3.8 (Supports the features we need)
+# ============================================================
+version: '3.8'
+
+# ============================================================
+# NETWORKS
+# ============================================================
+# Define custom networks for service isolation and communication.
+# - `frontend`: Exposed to the outside world (via the proxy).
+# - `backend`: Internal network for inter-service communication.
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+    internal: true # Prevents containers on this network from having external access.
+
+# ============================================================
+# VOLUMES
+# ============================================================
+# Define named volumes for persistent data storage.
+# Docker manages these volumes, which outlive the container lifecycle.
+volumes:
+  postgres_data:
+    driver: local
+    # Optional: Specify a local driver option to mount to a specific host path.
+    # driver_opts:
+    #   type: none
+    #   device: /path/on/host/postgres_data
+    #   o: bind
+  redis_data:
+    driver: local
+
+# ============================================================
+# SERVICES
+# ============================================================
+services:
+  # ----------------------------------------------------------
+  # SERVICE: app (Node.js Application)
+  # ----------------------------------------------------------
+  app:
+    # Build the image from the Dockerfile in the current directory.
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Target the production stage to create a lean image.
+      target: production
+    # Container name for easier identification.
+    container_name: myapp_app
+    # Restart policy: Always restart unless explicitly stopped.
+    restart: unless-stopped
+    # Environment variables loaded from a file.
+    # This keeps secrets out of the compose file.
+    env_file:
+      - .env
+    # Expose port 3000 to OTHER CONTAINERS on the same network.
+    # IMPORTANT: This does NOT bind the port to the host machine.
+    # The proxy service will connect to this port internally.
+    expose:
+      - "3000"
+    # Define dependencies. Docker will start these services first.
+    depends_on:
+      db:
+        condition: service_healthy # Wait for the database to pass its health check.
+      redis:
+        condition: service_started
+    # Connect to the backend network for internal communication.
+    networks:
+      - backend
+    # Healthcheck configuration (overrides Dockerfile if needed).
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ----------------------------------------------------------
+  # SERVICE: db (PostgreSQL Database)
+  # ----------------------------------------------------------
+  db:
+    # Use the official PostgreSQL image.
+    image: postgres:16-alpine
+    container_name: myapp_db
+    restart: unless-stopped
+    # Expose port 5432 to OTHER CONTAINERS on the backend network.
+    # DO NOT bind this to the host to avoid conflicts with local PostgreSQL.
+    expose:
+      - "5432"
+    # Environment variables for database configuration.
+    environment:
+      POSTGRES_USER: ${DB_USER:-myapp_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?error} # Fail if not set
+      POSTGRES_DB: ${DB_NAME:-myapp_database}
+      # Optional: Set timezone
+      TZ: 'UTC'
+    # Mount a named volume for persistent data storage.
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Optional: Mount an initialization script.
+      # - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - backend
+    # Healthcheck to ensure the database is ready to accept connections.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-myapp_user} -d ${DB_NAME:-myapp_database}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ----------------------------------------------------------
+  # SERVICE: redis (Redis Cache)
+  # ----------------------------------------------------------
+  redis:
+    # Use the official Redis image.
+    image: redis:7-alpine
+    container_name: myapp_redis
+    restart: unless-stopped
+    # Expose port 6379 to the backend network only.
+    expose:
+      - "6379"
+    # Mount a named volume for data persistence.
+    volumes:
+      - redis_data:/data
+    # Command to run Redis with persistence enabled (AOF).
+    command: redis-server --appendonly yes
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ----------------------------------------------------------
+  # SERVICE: proxy (Nginx Reverse Proxy)
+  # ----------------------------------------------------------
+  proxy:
+    # Use the official Nginx image.
+    image: nginx:1.25-alpine
+    container_name: myapp_proxy
+    restart: unless-stopped
+    # Bind port 80 on the host to port 80 in the container.
+    # This is the ONLY port exposed to the outside world.
+    ports:
+      - "80:80"
+      # Optional: Expose HTTPS port if you have SSL configured.
+      # - "443:443"
+    # Mount custom Nginx configuration.
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      # Optional: Mount static files for direct serving by Nginx.
+      # - ./public:/usr/share/nginx/html:ro
+    # Dependencies: Ensure the app is healthy before routing traffic.
+    depends_on:
+      app:
+        condition: service_healthy
+    # Connect to BOTH networks. The proxy acts as a bridge between
+    # the outside world (frontend) and the internal services (backend).
+    networks:
+      - frontend
+      - backend
+
+# ============================================================
+# USAGE NOTES
+# ============================================================
+# To start the stack:
+#   docker-compose up -d
+#
+# To view logs:
+#   docker-compose logs -f [service_name]
+#
+# To rebuild and restart a specific service:
+#   docker-compose up -d --build [service_name]
+#
+# To stop and remove all containers:
+#   docker-compose down
+#
+# To remove volumes (WARNING: deletes all data):
+#   docker-compose down -v

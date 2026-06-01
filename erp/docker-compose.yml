@@ -1,0 +1,598 @@
+# =============================================================================
+# Docker Compose Configuration for Production Deployment
+# =============================================================================
+# This configuration defines a multi-container setup including:
+# - Application server (Node.js)
+# - PostgreSQL database
+# - Redis cache
+# - Nginx reverse proxy
+# - Prometheus monitoring
+# - Grafana dashboards
+# =============================================================================
+
+version: '3.8'
+
+# =============================================================================
+# Networks
+# =============================================================================
+# Isolate services into different networks for security
+networks:
+  # Frontend network - exposed to the internet via proxy
+  frontend:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: app_frontend
+  
+  # Backend network - internal communication between services
+  backend:
+    driver: bridge
+    internal: true  # No external access to this network
+    driver_opts:
+      com.docker.network.bridge.name: app_backend
+  
+  # Monitoring network - isolated for observability tools
+  monitoring:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: app_monitoring
+
+# =============================================================================
+# Volumes
+# =============================================================================
+# Persistent storage for stateful services
+volumes:
+  # PostgreSQL data persistence
+  postgres_data:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/postgres
+      o: bind
+  
+  # Redis data persistence (for cache recovery)
+  redis_data:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/redis
+      o: bind
+  
+  # Prometheus data persistence
+  prometheus_data:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/prometheus
+      o: bind
+  
+  # Grafana data persistence
+  grafana_data:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/grafana
+      o: bind
+  
+  # Nginx logs
+  nginx_logs:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/nginx/logs
+      o: bind
+
+# =============================================================================
+# Services
+# =============================================================================
+services:
+  # ===========================================================================
+  # Application Server
+  # ===========================================================================
+  app:
+    # Build from Dockerfile in the current directory
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Build arguments for production
+      args:
+        - NODE_ENV=production
+        - BUILD_VERSION=${BUILD_VERSION:-latest}
+    
+    # Container configuration
+    container_name: app-server
+    restart: unless-stopped
+    
+    # Resource limits for stability
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    
+    # Environment variables from .env file
+    env_file:
+      - .env
+    
+    # Environment variables (override .env if needed)
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    
+    # Expose port for internal communication
+    expose:
+      - "3000"
+    
+    # Dependencies (ensure they start first)
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
+    
+    # Connect to both frontend and backend networks
+    networks:
+      - frontend
+      - backend
+    
+    # Health check configuration
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    
+    # Security options
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+
+  # ===========================================================================
+  # Database Migrations (one-time job)
+  # ===========================================================================
+  migrations:
+    build:
+      context: .
+      dockerfile: Dockerfile.migrations
+    container_name: app-migrations
+    restart: "no"  # Run once and exit
+    
+    env_file:
+      - .env
+    
+    environment:
+      - NODE_ENV=production
+      - DB_HOST=postgres
+      - DB_PORT=5432
+    
+    depends_on:
+      postgres:
+        condition: service_healthy
+    
+    networks:
+      - backend
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # PostgreSQL Database
+  # ===========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: app-postgres
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 4G
+        reservations:
+          cpus: '0.5'
+          memory: 1G
+    
+    # Environment variables for PostgreSQL
+    environment:
+      - POSTGRES_USER=${DB_USER:-appuser}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-changeme}
+      - POSTGRES_DB=${DB_NAME:-appdb}
+      - PGDATA=/var/lib/postgresql/data/pgdata
+    
+    # Expose port for internal communication
+    expose:
+      - "5432"
+    
+    # Persistent volume for data
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    
+    # Health check for PostgreSQL
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-appuser} -d ${DB_NAME:-appdb}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    
+    networks:
+      - backend
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    
+    # PostgreSQL tuning parameters
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=200"
+      - "-c"
+      - "shared_buffers=1GB"
+      - "-c"
+      - "effective_cache_size=3GB"
+      - "-c"
+      - "work_mem=64MB"
+      - "-c"
+      - "maintenance_work_mem=256MB"
+      - "-c"
+      - "random_page_cost=1.1"
+      - "-c"
+      - "effective_io_concurrency=200"
+      - "-c"
+      - "wal_buffers=16MB"
+      - "-c"
+      - "min_wal_size=1GB"
+      - "-c"
+      - "max_wal_size=4GB"
+
+  # ===========================================================================
+  # Redis Cache
+  # ===========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: app-redis
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    
+    # Expose port for internal communication
+    expose:
+      - "6379"
+    
+    # Persistent volume for data
+    volumes:
+      - redis_data:/data
+      - ./docker/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    
+    # Health check for Redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    
+    networks:
+      - backend
+    
+    # Redis configuration
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # Nginx Reverse Proxy
+  # ===========================================================================
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: app-nginx
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+    
+    # Expose ports to the host
+    ports:
+      - "80:80"
+      - "443:443"
+    
+    # Volumes for configuration and logs
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./docker/nginx/ssl:/etc/nginx/ssl:ro
+      - nginx_logs:/var/log/nginx
+    
+    # Health check for Nginx
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    
+    networks:
+      - frontend
+      - monitoring
+    
+    depends_on:
+      - app
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # Prometheus Monitoring
+  # ===========================================================================
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: app-prometheus
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    
+    # Expose port
+    expose:
+      - "9090"
+    
+    # Volumes for configuration and data
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./docker/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    
+    # Command line arguments
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    
+    networks:
+      - monitoring
+      - frontend
+      - backend
+    
+    depends_on:
+      - app
+      - nginx
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # Grafana Dashboards
+  # ===========================================================================
+  grafana:
+    image: grafana/grafana:10.2.3
+    container_name: app-grafana
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+    
+    # Expose port
+    expose:
+      - "3000"
+    
+    # Environment variables
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-changeme}
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+    
+    # Volumes for configuration and data
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    
+    networks:
+      - monitoring
+    
+    depends_on:
+      - prometheus
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # Node Exporter (Host metrics)
+  # ===========================================================================
+  node-exporter:
+    image: prom/node-exporter:v1.6.1
+    container_name: app-node-exporter
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    
+    # Expose port
+    expose:
+      - "9100"
+    
+    # Mount host filesystem for metrics
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    
+    # Command line arguments
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--path.rootfs=/rootfs'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    
+    networks:
+      - monitoring
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # cAdvisor (Container metrics)
+  # ===========================================================================
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.47.2
+    container_name: app-cadvisor
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    
+    # Expose port
+    expose:
+      - "8080"
+    
+    # Mount required volumes
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    
+    # Privileged mode required for cAdvisor
+    privileged: true
+    
+    networks:
+      - monitoring
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # Alertmanager
+  # ===========================================================================
+  alertmanager:
+    image: prom/alertmanager:v0.26.0
+    container_name: app-alertmanager
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    
+    # Expose port
+    expose:
+      - "9093"
+    
+    # Volumes for configuration and data
+    volumes:
+      - ./docker/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./docker/alertmanager/templates:/etc/alertmanager/templates:ro
+      - ./data/alertmanager:/alertmanager
+    
+    # Command line arguments
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+      - '--web.external-url=http://alertmanager:9093'
+    
+    networks:
+      - monitoring
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

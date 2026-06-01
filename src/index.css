@@ -1,0 +1,146 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Deep-Space Cosmic Color Palette */
+  --color-bg-base: oklch(0.09 0.015 256);
+  --color-surface-panel: oklch(0.15 0.02 256 / 60%);
+  --color-surface-card: oklch(0.18 0.025 256 / 40%);
+  --color-surface-input: oklch(0.12 0.02 256 / 80%);
+  --color-border-subtle: oklch(0.24 0.03 250 / 30%);
+  --color-border-glow: oklch(0.35 0.04 250 / 40%);
+  --color-border-focus: oklch(0.62 0.16 250);
+  --color-text-primary: oklch(0.98 0.005 0);
+  --color-text-muted: oklch(0.68 0.02 250);
+  --color-accent-blue: oklch(0.60 0.18 250);
+  --color-accent-cyan: oklch(0.72 0.14 195);
+  --color-accent-success: oklch(0.74 0.16 142);
+  --color-accent-purple: oklch(0.58 0.18 290);
+  --color-accent-amber: oklch(0.76 0.15 75);
+
+  /* Bezier Micro-Animations */
+  --ease-clinical: cubic-bezier(0.25, 1, 0.5, 1);
+  --default-transition-duration: 250ms;
+  --default-transition-timing-function: var(--ease-clinical);
+}
+
+@layer base {
+  body {
+    background-color: var(--color-bg-base);
+    color: var(--color-text-primary);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Exquisite Scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: oklch(0.60 0.18 250 / 15%);
+    border-radius: 99px;
+    transition: background 0.2s ease;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: oklch(0.60 0.18 250 / 40%);
+  }
+}
+
+@layer utilities {
+  /* Ultra-Premium Frosted Glass Utility */
+  .glass-panel {
+    background: linear-gradient(
+      135deg,
+      oklch(0.16 0.025 256 / 45%) 0%,
+      oklch(0.13 0.02 256 / 65%) 100%
+    );
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid oklch(0.28 0.04 250 / 25%);
+    box-shadow: 0 16px 48px -12px rgba(0, 0, 0, 0.5);
+  }
+
+  .glass-card {
+    background: oklch(0.18 0.03 256 / 35%);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid oklch(0.28 0.04 250 / 15%);
+    box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.4);
+    transition: all 0.3s var(--ease-clinical);
+  }
+
+  .glass-card:hover {
+    background: oklch(0.20 0.035 256 / 50%);
+    border-color: oklch(0.60 0.18 250 / 30%);
+    box-shadow: 0 12px 32px -6px rgba(59, 130, 246, 0.15);
+    transform: translateY(-2px);
+  }
+
+  /* Monospaced Glows */
+  .glow-text-cyan {
+    text-shadow: 0 0 12px oklch(0.72 0.14 195 / 40%);
+  }
+
+  .glow-border-blue {
+    box-shadow: 0 0 16px -2px oklch(0.60 0.18 250 / 20%);
+  }
+
+  /* Custom Animations & Effects */
+  .shimmer-bg {
+    position: relative;
+    overflow: hidden;
+  }
+  
+  .shimmer-bg::after {
+    content: '';
+    position: absolute;
+    top: 0; right: 0; bottom: 0; left: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0.03) 20%,
+      rgba(255, 255, 255, 0.08) 60%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    animation: shimmer 2.5s infinite;
+  }
+
+  /* Blink animation for terminal caret */
+  .terminal-caret::after {
+    content: '▋';
+    animation: blink 1.2s step-end infinite;
+    color: var(--color-accent-cyan);
+    margin-left: 2px;
+  }
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+@keyframes pulse-ring {
+  0% { transform: scale(0.95); opacity: 0.8; }
+  50% { transform: scale(1.05); opacity: 0.4; }
+  100% { transform: scale(0.95); opacity: 0.8; }
+}
+
+.pulsing-ring {
+  animation: pulse-ring 2.5s infinite ease-in-out;
+}

@@ -1,0 +1,308 @@
+name: Deployment Pipeline
+on:
+  push:
+    branches: [main, 'release/**']
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+      version:
+        description: 'Version to deploy (leave empty for auto)'
+        required: false
+        type: string
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+
+jobs:
+  versioning:
+    name: Version Management
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.semver.outputs.version }}
+      release_type: ${{ steps.semver.outputs.release_type }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      
+      - name: Semantic Versioning
+        id: semver
+        uses: paulhatch/semantic-version@v5.3.0
+        with:
+          tag_prefix: "v"
+          major_pattern: "(MAJOR)"
+          minor_pattern: "(MINOR)"
+          version_format: "${major}.${minor}.${patch}"
+          change_path: "."
+          bump_each_commit: false
+          search_commit_body: false
+      
+      - name: Validate Version
+        run: |
+          if [[ ! "${{ steps.semver.outputs.version }}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version format: ${{ steps.semver.outputs.version }}"
+            exit 1
+          fi
+          echo "Version: ${{ steps.semver.outputs.version }}"
+
+  build-and-push:
+    name: Build & Push Docker Image
+    needs: [versioning]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.versioning.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.versioning.outputs.version }}
+            type=semver,pattern={{major}},value=${{ needs.versioning.outputs.version }}
+            type=sha
+            type=ref,event=branch
+      
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            NODE_ENV=production
+            BUILD_VERSION=${{ needs.versioning.outputs.version }}
+            BUILD_DATE=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
+            GIT_COMMIT=${{ github.sha }}
+      
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.versioning.outputs.version }}
+          format: spdx-json
+          output-file: sbom-${{ needs.versioning.outputs.version }}.json
+      
+      - name: Sign Docker Image
+        uses: sigstore/cosign-installer@v3.3.0
+      - run: |
+          cosign sign --key env://COSIGN_PRIVATE_KEY \
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build-push.outputs.digest }}
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+      
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom-${{ needs.versioning.outputs.version }}.json
+          retention-days: 90
+
+  deploy-staging:
+    name: Deploy to Staging
+    needs: [versioning, build-and-push]
+    if: github.ref == 'refs/heads/main' || github.event.inputs.environment == 'staging'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging.nexus-erp.example.com
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Configure kubectl
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBE_CONFIG_STAGING }}" | base64 -d > $HOME/.kube/config
+          chmod 600 $HOME/.kube/config
+      
+      - name: Deploy to Kubernetes
+        run: |
+          # Update deployment image
+          kubectl set image deployment/nexus-erp-api \
+            nexus-erp-api=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.versioning.outputs.version }} \
+            -n staging
+          
+          # Wait for rollout
+          kubectl rollout status deployment/nexus-erp-api -n staging --timeout=5m
+          
+          # Verify deployment
+          kubectl get pods -n staging -l app=nexus-erp-api
+      
+      - name: Run Smoke Tests
+        run: |
+          # Health check
+          curl -f --retry 5 --retry-delay 10 \
+            https://staging.nexus-erp.example.com/api/v1/health
+          
+          # Authentication test
+          TOKEN=$(curl -s -X POST https://staging.nexus-erp.example.com/api/v1/auth/login \
+            -H "Content-Type: application/json" \
+            -d '{"email":"test@nexus-erp.com","password":"test123"}' | jq -r '.token')
+          
+          # Verify API response
+          curl -f -H "Authorization: Bearer $TOKEN" \
+            https://staging.nexus-erp.example.com/api/v1/companies
+      
+      - name: Run Database Migrations
+        run: |
+          kubectl exec deployment/nexus-erp-api -n staging -- \
+            pnpm migrate
+      
+      - name: Notify Deployment
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "channel": "#deployments",
+              "username": "Deploy Bot",
+              "icon_emoji": ":rocket:",
+              "attachments": [{
+                "color": "good",
+                "title": "Staging Deployment Successful",
+                "fields": [
+                  { "title": "Version", "value": "${{ needs.versioning.outputs.version }}", "short": true },
+                  { "title": "Environment", "value": "Staging", "short": true },
+                  { "title": "Image", "value": "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.versioning.outputs.version }}", "short": false }
+                ]
+              }]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  deploy-production:
+    name: Deploy to Production
+    needs: [versioning, build-and-push, deploy-staging]
+    if: (github.ref == 'refs/heads/release/**' || github.event.inputs.environment == 'production') && success()
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://app.nexus-erp.com
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Configure kubectl
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBE_CONFIG_PRODUCTION }}" | base64 -d > $HOME/.kube/config
+          chmod 600 $HOME/.kube/config
+      
+      - name: Deploy to Production
+        run: |
+          # Apply canary deployment (10% traffic)
+          kubectl apply -f k8s/production/canary.yaml
+          
+          # Update canary image
+          kubectl set image deployment/nexus-erp-api-canary \
+            nexus-erp-api=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.versioning.outputs.version }} \
+            -n production
+          
+          # Wait for canary to be healthy
+          kubectl rollout status deployment/nexus-erp-api-canary -n production --timeout=10m
+          
+          # Run canary validation
+          ./scripts/canary-validation.sh
+          
+          # Promote to full deployment
+          kubectl set image deployment/nexus-erp-api \
+            nexus-erp-api=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.versioning.outputs.version }} \
+            -n production
+          
+          # Wait for full rollout
+          kubectl rollout status deployment/nexus-erp-api -n production --timeout=10m
+          
+          # Scale down canary
+          kubectl scale deployment/nexus-erp-api-canary --replicas=0 -n production
+      
+      - name: Run Production Smoke Tests
+        run: |
+          # Comprehensive health check
+          for i in {1..10}; do
+            RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" \
+              https://app.nexus-erp.com/api/v1/health)
+            if [ "$RESPONSE" -eq 200 ]; then
+              echo "Health check passed"
+              break
+            fi
+            sleep 5
+          done
+          
+          # Verify all modules
+          MODULES=("auth" "companies" "employees" "finance" "inventory" "sales" "procurement" "manufacturing" "projects")
+          for module in "${MODULES[@]}"; do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+              https://app.nexus-erp.com/api/v1/$module/health)
+            if [ "$STATUS" -ne 200 ]; then
+              echo "Module $module health check failed with status $STATUS"
+              exit 1
+            fi
+          done
+      
+      - name: Run Database Migrations
+        run: |
+          # Run migrations with rollback on failure
+          kubectl exec deployment/nexus-erp-api -n production -- \
+            pnpm migrate -- --rollback-on-failure
+      
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: v${{ needs.versioning.outputs.version }}
+          name: Release v${{ needs.versioning.outputs.version }}
+          body_path: CHANGELOG.md
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Notify Deployment
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "channel": "#deployments",
+              "username": "Deploy Bot",
+              "icon_emoji": ":rocket:",
+              "attachments": [{
+                "color": "good",
+                "title": "Production Deployment Successful",
+                "fields": [
+                  { "title": "Version", "value": "${{ needs.versioning.outputs.version }}", "short": true },
+                  { "title": "Environment", "value": "Production", "short": true },
+                  { "title": "Released By", "value": "${{ github.actor }}", "short": true }
+                ],
+                "actions": [{
+                  "type": "button",
+                  "text": "View Release",
+                  "url": "${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.versioning.outputs.version }}"
+                }]
+              }]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

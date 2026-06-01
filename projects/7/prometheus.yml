@@ -1,0 +1,179 @@
+# ============================================================
+# Prometheus Configuration - Metrics Collection
+# ============================================================
+# This configuration defines how Prometheus scrapes metrics
+# from the application and infrastructure components.
+#
+# VERSION: 2.x
+# ============================================================
+
+# Global configuration applied to all scrape jobs.
+global:
+  # How frequently to scrape targets by default.
+  scrape_interval: 15s
+
+  # How long to wait for a scrape to complete.
+  scrape_timeout: 10s
+
+  # How frequently to evaluate rules.
+  evaluation_interval: 15s
+
+  # External labels added to any time series or alerts when
+  # communicating with external systems (federation, remote storage, Alertmanager).
+  external_labels:
+    monitor: 'myapp-monitor'
+    environment: 'production'
+
+# ============================================================
+# ALERTING RULES
+# ============================================================
+# Rule files specify recording and alerting rules.
+rule_files:
+  - 'alerts.yml'
+
+# ============================================================
+# SCRAPE CONFIGURATIONS
+# ============================================================
+scrape_configs:
+
+  # ----------------------------------------------------------
+  # JOB: Prometheus itself
+  # ----------------------------------------------------------
+  - job_name: 'prometheus'
+    # Override the global default.
+    scrape_interval: 30s
+    static_configs:
+      - targets: ['localhost:9090']
+        labels:
+          service: 'prometheus'
+          component: 'monitoring'
+
+  # ----------------------------------------------------------
+  # JOB: Node.js Application
+  # ----------------------------------------------------------
+  - job_name: 'myapp'
+    # Scrape the application's metrics endpoint.
+    metrics_path: '/metrics'
+    static_configs:
+      - targets: ['app:3000'] # Internal Docker network hostname
+        labels:
+          service: 'myapp'
+          component: 'application'
+          version: '1.0.0'
+    # Relabeling to add metadata.
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        replacement: 'myapp-${1}'
+
+  # ----------------------------------------------------------
+  # JOB: PostgreSQL Database Exporter
+  # ----------------------------------------------------------
+  - job_name: 'postgresql'
+    # Use the postgres_exporter to collect database metrics.
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+        labels:
+          service: 'myapp'
+          component: 'database'
+          database: 'postgresql'
+    # Basic auth for the exporter if configured.
+    # basic_auth:
+    #   username: 'exporter'
+    #   password: 'exporter_password'
+
+  # ----------------------------------------------------------
+  # JOB: Redis Exporter
+  # ----------------------------------------------------------
+  - job_name: 'redis'
+    # Use the redis_exporter to collect cache metrics.
+    static_configs:
+      - targets: ['redis-exporter:9121']
+        labels:
+          service: 'myapp'
+          component: 'cache'
+          cache_type: 'redis'
+    params:
+      # Pass Redis password if configured.
+      # password: ['${REDIS_PASSWORD}']
+      check-keys: ['myapp:*']
+
+  # ----------------------------------------------------------
+  # JOB: Node Exporter (Host Metrics)
+  # ----------------------------------------------------------
+  - job_name: 'node'
+    # Collect host-level metrics (CPU, memory, disk, network).
+    static_configs:
+      - targets: ['node-exporter:9100']
+        labels:
+          service: 'infrastructure'
+          component: 'host'
+          host_type: 'docker'
+
+  # ----------------------------------------------------------
+  # JOB: cAdvisor (Container Metrics)
+  # ----------------------------------------------------------
+  - job_name: 'cadvisor'
+    # Collect container-level metrics (resource usage per container).
+    static_configs:
+      - targets: ['cadvisor:8080']
+        labels:
+          service: 'infrastructure'
+          component: 'container'
+    # Scrape every 30 seconds for container metrics.
+    scrape_interval: 30s
+
+  # ----------------------------------------------------------
+  # JOB: Nginx Exporter
+  # ----------------------------------------------------------
+  - job_name: 'nginx'
+    # Collect Nginx metrics (connections, requests, status).
+    static_configs:
+      - targets: ['nginx-exporter:9113']
+        labels:
+          service: 'myapp'
+          component: 'proxy'
+          proxy_type: 'nginx'
+
+# ============================================================
+# ALERTMANAGER CONFIGURATION
+# ============================================================
+# Configuration for Alertmanager integration.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+          - 'alertmanager:9093'
+
+# ============================================================
+# STORAGE CONFIGURATION
+# ============================================================
+# Local storage configuration for time series data.
+storage:
+  tsdb:
+    # How long to retain data locally.
+    retention.time: 15d
+    # Maximum size of the TSDB directory.
+    retention.size: 10GB
+    # Path to the data directory.
+    path: /prometheus
+
+# ============================================================
+# REMOTE WRITE (Optional)
+# ============================================================
+# If you want to send metrics to a remote long-term storage.
+# remote_write:
+#   - url: "https://remote-storage.example.com/api/v1/write"
+#     basic_auth:
+#       username: "remote_user"
+#       password: "remote_password"
+
+# ============================================================
+# REMOTE READ (Optional)
+# ============================================================
+# If you want to read metrics from remote storage.
+# remote_read:
+#   - url: "https://remote-storage.example.com/api/v1/read"
+#     basic_auth:
+#       username: "remote_user"
+#       password: "remote_password"

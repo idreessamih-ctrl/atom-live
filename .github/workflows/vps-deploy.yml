@@ -1,0 +1,77 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -e
+
+            # First-time setup: clone if missing
+            if [ ! -d /opt/atom-release/.git ]; then
+              echo "=== First-time clone ==="
+              rm -rf /opt/atom-release
+              git clone https://github.com/idreessamih-ctrl/atom-by-antigravity.git /opt/atom-release
+            fi
+
+            cd /opt/atom-release || exit 1
+
+            # Write .env from secrets
+            cat > .env << 'ENVEOF'
+            STUDIO_DATABASE_URL=postgresql://atomuser:atompwd@db:5432/atomdb
+            STUDIO_POSTGRES_USER=atomuser
+            STUDIO_POSTGRES_PASSWORD=atompwd
+            STUDIO_POSTGRES_DB=atomdb
+            STUDIO_OLLAMA_API_URL=${{ secrets.STUDIO_OLLAMA_API_URL }}
+            STUDIO_OLLAMA_API_KEY=${{ secrets.STUDIO_OLLAMA_API_KEY }}
+            STUDIO_OLLAMA_MODEL=${{ secrets.STUDIO_OLLAMA_MODEL }}
+            ATOM_API_KEY=${{ secrets.ATOM_API_KEY }}
+            ATOM_DEMO_MODE=false
+            SECRETS_MASTER_KEY=${{ secrets.SECRETS_MASTER_KEY }}
+            HATCHET_CLIENT_HOSTNAME=hatchet-engine:7077
+            HATCHET_CLIENT_TOKEN=placeholder
+            STUDIO_REDIS_URL=redis://localhost:6379
+            GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
+            STUDIO_CRON_SECRET=${{ secrets.STUDIO_CRON_SECRET }}
+            STUDIO_OPENROUTER_API_KEY=${{ secrets.STUDIO_OPENROUTER_API_KEY }}
+            ENVEOF
+
+            # Pull latest
+            git pull origin main
+
+            # Rebuild and restart
+            docker compose down --remove-orphans 2>/dev/null || true
+            docker compose up -d --build
+
+            # Generate Hatchet token and restart app
+            sleep 15
+            H_TOKEN=$(docker exec atom_hatchet_api sh -c "grep 'token:' /hatchet/generated/client.yaml | awk '{print \$2}' | tr -d '\"'" 2>/dev/null || echo "")
+            if [ -n "$H_TOKEN" ]; then
+              sed -i "s/HATCHET_CLIENT_TOKEN=.*/HATCHET_CLIENT_TOKEN=$H_TOKEN/" .env
+              docker compose restart app
+            fi
+
+            # Health check
+            echo "=== Waiting for app ==="
+            for i in $(seq 1 30); do
+              if curl -sf http://localhost:3001/api/health > /dev/null 2>&1; then
+                echo "✓ App healthy!"
+                docker compose ps
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "⚠ Health check timed out"
+            docker compose ps

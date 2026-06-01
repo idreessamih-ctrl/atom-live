@@ -1,0 +1,91 @@
+name: Security Scanning
+on:
+  schedule:
+    - cron: '0 6 * * 1'  # Every Monday at 6 AM
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  vulnerability-scan:
+    name: Vulnerability Assessment
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Run Snyk Monitor
+        uses: snyk/actions/node@master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          command: monitor
+          args: --org=nexus-enterprise --project-name=nexus-erp
+      
+      - name: Run Trivy Full Scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          exit-code: '1'
+      
+      - name: Upload Trivy Results
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-results.sarif'
+          category: 'trivy'
+      
+      - name: Run CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:javascript-typescript"
+      
+      - name: Dependency Review
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v3
+        with:
+          fail-on-severity: high
+          allow-licenses: MIT, Apache-2.0, BSD-3-Clause, ISC
+          deny-licenses: GPL-3.0, AGPL-3.0
+      
+      - name: Generate Security Report
+        run: |
+          echo "# Security Scan Report - $(date)" > security-report.md
+          echo "## Trivy Results" >> security-report.md
+          cat trivy-results.sarif | jq -r '.runs[0].results[] | "- \(.ruleId): \(.message.text)"' >> security-report.md || true
+          echo "## Dependency Audit" >> security-report.md
+          npm audit --json >> audit-results.json 2>/dev/null || true
+          cat audit-results.json | jq -r '.vulnerabilities | to_entries[] | "- \(.key): \(.value.severity)"' >> security-report.md || true
+      
+      - name: Upload Security Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-report
+          path: security-report.md
+          retention-days: 90
+      
+      - name: Notify Security Team
+        if: failure()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "channel": "#security-alerts",
+              "username": "Security Scanner",
+              "icon_emoji": ":lock:",
+              "attachments": [{
+                "color": "danger",
+                "title": "Security Vulnerabilities Detected",
+                "text": "Please review the security scan results immediately.",
+                "actions": [{
+                  "type": "button",
+                  "text": "View Report",
+                  "url": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+                }]
+              }]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

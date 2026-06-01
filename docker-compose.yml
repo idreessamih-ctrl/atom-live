@@ -1,0 +1,132 @@
+version: '3.8'
+
+services:
+  app:
+    container_name: atom_app
+    build: .
+    restart: always
+    ports:
+      - "3001:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      STUDIO_DATABASE_URL: "postgresql://atomuser:atompwd@db:5432/atomdb"
+      PORT: "3000"
+
+  db:
+    container_name: atom_db
+    image: postgres:15
+    restart: always
+    environment:
+      POSTGRES_USER: ${STUDIO_POSTGRES_USER:-atomuser}
+      POSTGRES_PASSWORD: ${STUDIO_POSTGRES_PASSWORD:-atompwd}
+      POSTGRES_DB: ${STUDIO_POSTGRES_DB:-atomdb}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atomuser -d atomdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+
+
+  hatchet-postgres:
+    container_name: atom_hatchet_postgres
+    image: postgres:15
+    restart: always
+    environment:
+      POSTGRES_USER: hatchet
+      POSTGRES_PASSWORD: ${HATCHET_POSTGRES_PASSWORD:-hatchet}
+      POSTGRES_DB: hatchet
+    expose:
+      - "5432"
+    volumes:
+      - hatchet_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hatchet -d hatchet"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  hatchet-rabbitmq:
+    container_name: atom_hatchet_rabbitmq
+    image: rabbitmq:4-management
+    restart: always
+    expose:
+      - "5672"
+      - "15672"
+
+  hatchet-migrate:
+    container_name: atom_hatchet_migrate
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-migrate:v0.86.18
+    depends_on:
+      hatchet-postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql://hatchet:${HATCHET_POSTGRES_PASSWORD:-hatchet}@hatchet-postgres:5432/hatchet?sslmode=disable"
+
+  hatchet-admin:
+    container_name: atom_hatchet_admin
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-admin:v0.86.18
+    command: ["/hatchet/hatchet-admin", "quickstart", "--generated-config-dir", "/hatchet/generated"]
+    depends_on:
+      - hatchet-migrate
+    environment:
+      DATABASE_URL: "postgresql://hatchet:${HATCHET_POSTGRES_PASSWORD:-hatchet}@hatchet-postgres:5432/hatchet?sslmode=disable"
+    volumes:
+      - hatchet_generated:/hatchet/generated
+
+  hatchet-engine:
+    container_name: atom_hatchet_engine
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-engine:v0.86.18
+    depends_on:
+      - hatchet-admin
+      - hatchet-rabbitmq
+    expose:
+      - "7077"
+    volumes:
+      - hatchet_generated:/hatchet/generated
+    environment:
+      DATABASE_URL: "postgresql://hatchet:${HATCHET_POSTGRES_PASSWORD:-hatchet}@hatchet-postgres:5432/hatchet?sslmode=disable"
+      SERVER_GRPC_BIND_ADDRESS: "0.0.0.0"
+      SERVER_GRPC_PORT: "7077"
+      SERVER_GRPC_INSECURE: "true"
+      SERVER_GRPC_BROADCAST_ADDRESS: "hatchet-engine:7077"
+      SERVER_AUTH_COOKIE_SECRETS: "${HATCHET_COOKIE_SECRET:-changeme}"
+      SERVER_AUTH_COOKIE_DOMAIN: "localhost"
+      SERVER_AUTH_COOKIE_INSECURE: "true"
+      SERVER_TASKQUEUE_RABBITMQ_URL: "amqp://hatchet:${HATCHET_RABBITMQ_PASSWORD:-hatchet}@hatchet-rabbitmq:5672/"
+      SERVER_DEFAULT_ENGINE_VERSION: "V1"
+
+  hatchet-api:
+    container_name: atom_hatchet_api
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-api:v0.86.18
+    depends_on:
+      - hatchet-admin
+      - hatchet-rabbitmq
+    expose:
+      - "8080"
+    volumes:
+      - hatchet_generated:/hatchet/generated
+    environment:
+      DATABASE_URL: "postgresql://hatchet:${HATCHET_POSTGRES_PASSWORD:-hatchet}@hatchet-postgres:5432/hatchet?sslmode=disable"
+      SERVER_GRPC_BIND_ADDRESS: "0.0.0.0"
+      SERVER_GRPC_PORT: "7077"
+      SERVER_GRPC_INSECURE: "true"
+      SERVER_GRPC_BROADCAST_ADDRESS: "hatchet-engine:7077"
+      SERVER_AUTH_COOKIE_SECRETS: "${HATCHET_COOKIE_SECRET:-changeme}"
+      SERVER_AUTH_COOKIE_DOMAIN: "localhost"
+      SERVER_AUTH_COOKIE_INSECURE: "true"
+      SERVER_TASKQUEUE_RABBITMQ_URL: "amqp://hatchet:${HATCHET_RABBITMQ_PASSWORD:-hatchet}@hatchet-rabbitmq:5672/"
+      SERVER_DEFAULT_ENGINE_VERSION: "V1"
+
+volumes:
+  postgres_data:
+  hatchet_postgres_data:
+  hatchet_generated:

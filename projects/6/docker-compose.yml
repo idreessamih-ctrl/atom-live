@@ -1,0 +1,263 @@
+# =============================================================================
+# Docker Compose Configuration for Production Deployment
+# =============================================================================
+# This file defines the multi-container setup for the application.
+# It includes:
+#   - app: The main Node.js application service.
+#   - db: PostgreSQL database service.
+#   - proxy: Nginx reverse proxy service.
+#   - redis: Redis cache service (optional but recommended).
+#
+# Key Design Decisions:
+#   - The app service uses `expose: ["3000"]` to make port 3000 available
+#     only to other services within the Docker network. It is NOT bound to
+#     the host to avoid conflicts with existing processes.
+#   - The proxy service binds port 80 on the host to handle incoming traffic.
+#   - The database uses `expose: ["5432"]` to keep it isolated from the host.
+#   - All services communicate over a dedicated internal network.
+#   - Volumes are used for persistent data (database, logs).
+#   - Environment variables are loaded from a .env file for security.
+#
+# Usage:
+#   docker-compose -f docker-compose.yml --env-file .env up -d
+
+version: '3.9'
+
+# =============================================================================
+# Networks
+# =============================================================================
+# Define a custom network for inter-service communication.
+# This isolates the containers from the host network and other Docker networks.
+networks:
+  internal:
+    driver: bridge
+    # Enable IPv6 if needed.
+    # enable_ipv6: true
+    # ipam:
+    #   config:
+    #     - subnet: 172.20.0.0/16
+    #       gateway: 172.20.0.1
+
+# =============================================================================
+# Volumes
+# =============================================================================
+# Define named volumes for persistent data storage.
+volumes:
+  postgres_data:
+    driver: local
+    # You can specify a custom driver or options here if needed.
+    # driver_opts:
+    #   type: none
+    #   device: /path/on/host
+    #   o: bind
+  redis_data:
+    driver: local
+  app_logs:
+    driver: local
+
+# =============================================================================
+# Services
+# =============================================================================
+services:
+  # ---------------------------------------------------------------------------
+  # Application Service
+  # ---------------------------------------------------------------------------
+  # This is the main Node.js application.
+  # It exposes port 3000 only to other containers in the network.
+  app:
+    # Build the image from the Dockerfile in the current directory.
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Target the production stage for optimized image.
+      target: production
+    # Container name for easier identification.
+    container_name: ${APP_CONTAINER_NAME:-app}
+    # Restart policy: unless-stopped ensures the container restarts on crashes.
+    restart: unless-stopped
+    # Expose port 3000 to the internal network only.
+    # Do NOT use `ports` here; that would bind to the host and cause conflicts.
+    expose:
+      - "3000"
+    # Environment variables loaded from the .env file.
+    # This keeps sensitive data out of the compose file.
+    environment:
+      # Application configuration
+      - NODE_ENV=${NODE_ENV:-production}
+      - APP_PORT=3000
+      # Database connection string
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-app_user}:${POSTGRES_PASSWORD:?err}@db:5432/${POSTGRES_DB:-app_db}
+      # Redis connection string
+      - REDIS_URL=redis://redis:6379
+      # Logging configuration
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - LOG_FILE_PATH=/var/log/app/app.log
+      # Other environment variables (add as needed)
+      - APP_SECRET=${APP_SECRET:?err}
+      - JWT_SECRET=${JWT_SECRET:?err}
+      - API_RATE_LIMIT=${API_RATE_LIMIT:-100}
+    # Volumes for persistent data and logs.
+    volumes:
+      # Mount a volume for application logs.
+      - app_logs:/var/log/app
+      # Mount a local directory for development overrides (optional).
+      # - ./uploads:/app/uploads
+    # Dependencies: app must start after db and redis are healthy.
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Connect to the internal network.
+    networks:
+      - internal
+    # Health check for the application.
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    # Resource limits for the container.
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+
+  # ---------------------------------------------------------------------------
+  # Database Service (PostgreSQL)
+  # ---------------------------------------------------------------------------
+  # PostgreSQL database for persistent storage.
+  # Uses a specific version for stability.
+  db:
+    image: postgres:16-alpine
+    container_name: ${DB_CONTAINER_NAME:-db}
+    restart: unless-stopped
+    # Expose port 5432 to the internal network only.
+    expose:
+      - "5432"
+    # Environment variables for PostgreSQL authentication and database creation.
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-app_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?err}
+      - POSTGRES_DB=${POSTGRES_DB:-app_db}
+      # Optional: Set timezone
+      - TZ=${TZ:-UTC}
+    # Volume for persistent database storage.
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Optional: Mount initialization scripts.
+      # - ./db/init:/docker-entrypoint-initdb.d
+    # Connect to the internal network.
+    networks:
+      - internal
+    # Health check for PostgreSQL.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-app_user} -d ${POSTGRES_DB:-app_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    # Resource limits.
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+
+  # ---------------------------------------------------------------------------
+  # Cache Service (Redis)
+  # ---------------------------------------------------------------------------
+  # Redis for caching and session management.
+  redis:
+    image: redis:7-alpine
+    container_name: ${REDIS_CONTAINER_NAME:-redis}
+    restart: unless-stopped
+    # Expose port 6379 to the internal network only.
+    expose:
+      - "6379"
+    # Command to run Redis with persistence and security options.
+    command: >
+      redis-server
+      --appendonly yes
+      --requirepass ${REDIS_PASSWORD:?err}
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    # Volume for Redis data persistence.
+    volumes:
+      - redis_data:/data
+    # Connect to the internal network.
+    networks:
+      - internal
+    # Health check for Redis.
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    # Resource limits.
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+
+  # ---------------------------------------------------------------------------
+  # Reverse Proxy Service (Nginx)
+  # ---------------------------------------------------------------------------
+  # Nginx acts as a reverse proxy, load balancer, and TLS terminator.
+  # It binds to port 80 on the host to accept incoming traffic.
+  proxy:
+    image: nginx:1.25-alpine
+    container_name: ${PROXY_CONTAINER_NAME:-proxy}
+    restart: unless-stopped
+    # Bind port 80 on the host to port 80 in the container.
+    # This is the only service that exposes ports to the host.
+    ports:
+      - "80:80"
+      # Uncomment below for HTTPS (requires SSL certificates).
+      # - "443:443"
+    # Volumes for Nginx configuration and SSL certificates.
+    volumes:
+      # Mount custom Nginx configuration.
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Mount virtual host configuration.
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      # Mount SSL certificates (if using HTTPS).
+      # - ./ssl:/etc/ssl:ro
+      # Mount static files for serving directly.
+      # - ./public:/usr/share/nginx/html:ro
+    # Dependencies: proxy must start after app is healthy.
+    depends_on:
+      app:
+        condition: service_healthy
+    # Connect to the internal network.
+    networks:
+      - internal
+    # Health check for Nginx.
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    # Resource limits.
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 128M
+        reservations:
+          cpus: '0.1'
+          memory: 64M

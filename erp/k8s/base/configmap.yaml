@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nexus-erp-config
+  namespace: nexus-erp
+data:
+  NODE_ENV: "production"
+  API_VERSION: "v1"
+  RATE_LIMIT_WINDOW_MS: "900000"
+  RATE_LIMIT_MAX: "100"
+  LOG_LEVEL: "info"
+  CORS_ORIGINS: "https://app.nexus-erp.com,https://admin.nexus-erp.com"

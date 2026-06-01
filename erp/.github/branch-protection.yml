@@ -1,0 +1,59 @@
+branch_protection_rules:
+  main:
+    required_status_checks:
+      strict: true
+      contexts:
+        - "build-and-test"
+        - "security-scan"
+        - "lint-and-format"
+        - "type-check"
+        - "coverage-check"
+    enforce_admins: true
+    required_pull_request_reviews:
+      required_approving_review_count: 2
+      dismiss_stale_reviews: true
+      require_code_owner_reviews: true
+      require_last_push_approval: true
+    restrictions:
+      users: []
+      teams: ["core-engineering", "security-team"]
+    required_linear_history: true
+    allow_force_pushes: false
+    allow_deletions: false
+    required_conversation_resolution: true
+    lock_branch: false
+  
+  develop:
+    required_status_checks:
+      strict: true
+      contexts:
+        - "build-and-test"
+        - "lint-and-format"
+    enforce_admins: false
+    required_pull_request_reviews:
+      required_approving_review_count: 1
+      dismiss_stale_reviews: true
+    restrictions:
+      users: []
+      teams: ["engineering-team"]
+    
+  feature/*:
+    required_status_checks:
+      strict: true
+      contexts:
+        - "build-and-test"
+    enforce_admins: false
+    required_pull_request_reviews:
+      required_approving_review_count: 0
+  
+  release/*:
+    required_status_checks:
+      strict: true
+      contexts:
+        - "build-and-test"
+        - "security-scan"
+        - "full-integration-tests"
+    enforce_admins: true
+    required_pull_request_reviews:
+      required_approving_review_count: 2
+      require_code_owner_reviews: true

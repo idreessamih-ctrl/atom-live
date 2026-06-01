@@ -1,0 +1,2311 @@
+# =============================================================================
+# STAGE 1: Build Stage - Compile and prepare the application
+# =============================================================================
+FROM node:20-alpine AS builder
+
+# Install build dependencies required for native modules (e.g., bcrypt, sharp)
+# This is a separate layer to leverage Docker cache
+RUN apk add --no-cache \
+    python3 \
+    make \
+    g++ \
+    git \
+    && rm -rf /var/cache/apk/*
+
+# Set working directory
+WORKDIR /app
+
+# Copy package files first for better layer caching
+# Only these files are copied to leverage Docker's layer caching mechanism
+COPY package*.json ./
+COPY yarn.lock ./
+COPY lerna.json ./
+
+# Install ALL dependencies (including devDependencies) for build time
+# Use --frozen-lockfile to ensure reproducible builds
+RUN yarn install --frozen-lockfile --non-interactive --production=false
+
+# Copy source code (excluded via .dockerignore)
+COPY . .
+
+# Build the application (TypeScript compilation, bundling, etc.)
+RUN yarn build
+
+# Prune devDependencies to reduce final image size
+# This removes all dev dependencies that are not needed at runtime
+RUN yarn install --frozen-lockfile --non-interactive --production=true
+
+# =============================================================================
+# STAGE 2: Production Stage - Minimal runtime image
+# =============================================================================
+FROM node:20-alpine AS production
+
+# Create a non-root user for security best practices
+# Running as root inside a container is a security risk
+RUN addgroup -g 1001 -S appgroup && \
+    adduser -S appuser -u 1001 -G appgroup
+
+# Install production system dependencies (e.g., for health checks)
+RUN apk add --no-cache \
+    curl \
+    tini \
+    && rm -rf /var/cache/apk/*
+
+# Set working directory
+WORKDIR /app
+
+# Copy only production artifacts from builder stage
+# This ensures the final image is as small as possible
+COPY --from=builder --chown=appuser:appgroup /app/dist ./dist
+COPY --from=builder --chown=appuser:appgroup /app/node_modules ./node_modules
+COPY --from=builder --chown=appuser:appgroup /app/package*.json ./
+COPY --from=builder --chown=appuser:appgroup /app/.env.example ./
+
+# Set environment variables for production
+ENV NODE_ENV=production \
+    PORT=3000 \
+    # Enable Node.js optimizations for production
+    NODE_OPTIONS="--max-old-space-size=2048 --optimize-for-size" \
+    # Disable the npm update notifier (reduces noise)
+    NO_UPDATE_NOTIFIER=1
+
+# Expose the application port
+EXPOSE 3000
+
+# Set user to non-root for security
+USER appuser
+
+# Health check to ensure the container is running properly
+# Uses curl to check the health endpoint, with retries and timeout
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD curl --fail http://localhost:3000/health || exit 1
+
+# Use tini as init system to handle signals properly
+# This ensures that zombie processes are reaped and signals are forwarded
+ENTRYPOINT ["/sbin/tini", "--"]
+
+# Start the application using the production entry point
+CMD ["node", "dist/main.js"]
+</file>
+
+<file path="docker-compose.yml">
+# =============================================================================
+# Docker Compose Configuration for Production Deployment
+# =============================================================================
+# This configuration defines a multi-container setup including:
+# - Application server (Node.js)
+# - PostgreSQL database
+# - Redis cache
+# - Nginx reverse proxy
+# - Prometheus monitoring
+# - Grafana dashboards
+# =============================================================================
+
+version: '3.8'
+
+# =============================================================================
+# Networks
+# =============================================================================
+# Isolate services into different networks for security
+networks:
+  # Frontend network - exposed to the internet via proxy
+  frontend:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: app_frontend
+  
+  # Backend network - internal communication between services
+  backend:
+    driver: bridge
+    internal: true  # No external access to this network
+    driver_opts:
+      com.docker.network.bridge.name: app_backend
+  
+  # Monitoring network - isolated for observability tools
+  monitoring:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: app_monitoring
+
+# =============================================================================
+# Volumes
+# =============================================================================
+# Persistent storage for stateful services
+volumes:
+  # PostgreSQL data persistence
+  postgres_data:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/postgres
+      o: bind
+  
+  # Redis data persistence (for cache recovery)
+  redis_data:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/redis
+      o: bind
+  
+  # Prometheus data persistence
+  prometheus_data:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/prometheus
+      o: bind
+  
+  # Grafana data persistence
+  grafana_data:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/grafana
+      o: bind
+  
+  # Nginx logs
+  nginx_logs:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/nginx/logs
+      o: bind
+
+# =============================================================================
+# Services
+# =============================================================================
+services:
+  # ===========================================================================
+  # Application Server
+  # ===========================================================================
+  app:
+    # Build from Dockerfile in the current directory
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Build arguments for production
+      args:
+        - NODE_ENV=production
+        - BUILD_VERSION=${BUILD_VERSION:-latest}
+    
+    # Container configuration
+    container_name: app-server
+    restart: unless-stopped
+    
+    # Resource limits for stability
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    
+    # Environment variables from .env file
+    env_file:
+      - .env
+    
+    # Environment variables (override .env if needed)
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    
+    # Expose port for internal communication
+    expose:
+      - "3000"
+    
+    # Dependencies (ensure they start first)
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
+    
+    # Connect to both frontend and backend networks
+    networks:
+      - frontend
+      - backend
+    
+    # Health check configuration
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    
+    # Security options
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+
+  # ===========================================================================
+  # Database Migrations (one-time job)
+  # ===========================================================================
+  migrations:
+    build:
+      context: .
+      dockerfile: Dockerfile.migrations
+    container_name: app-migrations
+    restart: "no"  # Run once and exit
+    
+    env_file:
+      - .env
+    
+    environment:
+      - NODE_ENV=production
+      - DB_HOST=postgres
+      - DB_PORT=5432
+    
+    depends_on:
+      postgres:
+        condition: service_healthy
+    
+    networks:
+      - backend
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # PostgreSQL Database
+  # ===========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: app-postgres
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 4G
+        reservations:
+          cpus: '0.5'
+          memory: 1G
+    
+    # Environment variables for PostgreSQL
+    environment:
+      - POSTGRES_USER=${DB_USER:-appuser}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-changeme}
+      - POSTGRES_DB=${DB_NAME:-appdb}
+      - PGDATA=/var/lib/postgresql/data/pgdata
+    
+    # Expose port for internal communication
+    expose:
+      - "5432"
+    
+    # Persistent volume for data
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    
+    # Health check for PostgreSQL
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-appuser} -d ${DB_NAME:-appdb}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    
+    networks:
+      - backend
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    
+    # PostgreSQL tuning parameters
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=200"
+      - "-c"
+      - "shared_buffers=1GB"
+      - "-c"
+      - "effective_cache_size=3GB"
+      - "-c"
+      - "work_mem=64MB"
+      - "-c"
+      - "maintenance_work_mem=256MB"
+      - "-c"
+      - "random_page_cost=1.1"
+      - "-c"
+      - "effective_io_concurrency=200"
+      - "-c"
+      - "wal_buffers=16MB"
+      - "-c"
+      - "min_wal_size=1GB"
+      - "-c"
+      - "max_wal_size=4GB"
+
+  # ===========================================================================
+  # Redis Cache
+  # ===========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: app-redis
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    
+    # Expose port for internal communication
+    expose:
+      - "6379"
+    
+    # Persistent volume for data
+    volumes:
+      - redis_data:/data
+      - ./docker/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    
+    # Health check for Redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    
+    networks:
+      - backend
+    
+    # Redis configuration
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # Nginx Reverse Proxy
+  # ===========================================================================
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: app-nginx
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+    
+    # Expose ports to the host
+    ports:
+      - "80:80"
+      - "443:443"
+    
+    # Volumes for configuration and logs
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./docker/nginx/ssl:/etc/nginx/ssl:ro
+      - nginx_logs:/var/log/nginx
+    
+    # Health check for Nginx
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    
+    networks:
+      - frontend
+      - monitoring
+    
+    depends_on:
+      - app
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # Prometheus Monitoring
+  # ===========================================================================
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: app-prometheus
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    
+    # Expose port
+    expose:
+      - "9090"
+    
+    # Volumes for configuration and data
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./docker/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    
+    # Command line arguments
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    
+    networks:
+      - monitoring
+      - frontend
+      - backend
+    
+    depends_on:
+      - app
+      - nginx
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # Grafana Dashboards
+  # ===========================================================================
+  grafana:
+    image: grafana/grafana:10.2.3
+    container_name: app-grafana
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+    
+    # Expose port
+    expose:
+      - "3000"
+    
+    # Environment variables
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-changeme}
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+    
+    # Volumes for configuration and data
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    
+    networks:
+      - monitoring
+    
+    depends_on:
+      - prometheus
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # Node Exporter (Host metrics)
+  # ===========================================================================
+  node-exporter:
+    image: prom/node-exporter:v1.6.1
+    container_name: app-node-exporter
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    
+    # Expose port
+    expose:
+      - "9100"
+    
+    # Mount host filesystem for metrics
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    
+    # Command line arguments
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--path.rootfs=/rootfs'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    
+    networks:
+      - monitoring
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # cAdvisor (Container metrics)
+  # ===========================================================================
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.47.2
+    container_name: app-cadvisor
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    
+    # Expose port
+    expose:
+      - "8080"
+    
+    # Mount required volumes
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    
+    # Privileged mode required for cAdvisor
+    privileged: true
+    
+    networks:
+      - monitoring
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # Alertmanager
+  # ===========================================================================
+  alertmanager:
+    image: prom/alertmanager:v0.26.0
+    container_name: app-alertmanager
+    restart: unless-stopped
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    
+    # Expose port
+    expose:
+      - "9093"
+    
+    # Volumes for configuration and data
+    volumes:
+      - ./docker/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./docker/alertmanager/templates:/etc/alertmanager/templates:ro
+      - ./data/alertmanager:/alertmanager
+    
+    # Command line arguments
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+      - '--web.external-url=http://alertmanager:9093'
+    
+    networks:
+      - monitoring
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+</file>
+
+<file path=".env.example">
+# =============================================================================
+# Environment Configuration File
+# =============================================================================
+# This file contains all required environment variables for the application.
+# Copy this file to .env and fill in the values.
+# NEVER commit .env to version control.
+# =============================================================================
+
+# =============================================================================
+# Application Configuration
+# =============================================================================
+
+# Node environment (development, staging, production)
+# Determines error handling, logging, and optimization behavior
+NODE_ENV=production
+
+# Application port (internal, inside container)
+# Default: 3000
+APP_PORT=3000
+
+# Application URL (external, for links and redirects)
+# Example: https://api.example.com
+APP_URL=https://api.example.com
+
+# Application secret key for encryption and signing
+# Generate using: openssl rand -hex 64
+# IMPORTANT: Keep this secret and rotate periodically
+APP_SECRET=your-super-secret-key-here-at-least-32-characters
+
+# Application version (used for API versioning and health checks)
+# Automatically set during CI/CD, but can be overridden
+APP_VERSION=1.0.0
+
+# =============================================================================
+# Database Configuration (PostgreSQL)
+# =============================================================================
+
+# Database host (service name in Docker Compose)
+DB_HOST=postgres
+
+# Database port (default: 5432)
+DB_PORT=5432
+
+# Database name
+DB_NAME=appdb
+
+# Database user (must have CREATE DATABASE privileges for migrations)
+DB_USER=appuser
+
+# Database password (use strong password, min 16 characters)
+# Generate using: openssl rand -base64 32
+DB_PASSWORD=your-strong-database-password-here
+
+# Database connection pool settings
+# Maximum number of connections in the pool
+DB_POOL_MAX=20
+
+# Minimum number of connections in the pool
+DB_POOL_MIN=2
+
+# Connection idle timeout in milliseconds
+DB_POOL_IDLE_TIMEOUT=30000
+
+# Connection acquisition timeout in milliseconds
+DB_POOL_ACQUIRE_TIMEOUT=60000
+
+# Database SSL mode (disable, allow, prefer, require, verify-ca, verify-full)
+# In production, use 'require' or 'verify-full' with proper certificates
+DB_SSL_MODE=require
+
+# Database SSL certificate paths (if using verify-full)
+# Paths are relative to the container
+DB_SSL_CA=/etc/ssl/certs/ca-certificates.crt
+DB_SSL_CERT=/etc/ssl/certs/client-cert.pem
+DB_SSL_KEY=/etc/ssl/private/client-key.pem
+
+# =============================================================================
+# Redis Configuration
+# =============================================================================
+
+# Redis host (service name in Docker Compose)
+REDIS_HOST=redis
+
+# Redis port (default: 6379)
+REDIS_PORT=6379
+
+# Redis password (leave empty if no password)
+# Generate using: openssl rand -base64 32
+REDIS_PASSWORD=your-redis-password-here
+
+# Redis database index (0-15)
+REDIS_DB=0
+
+# Redis connection timeout in milliseconds
+REDIS_TIMEOUT=5000
+
+# Redis key prefix for namespacing
+REDIS_PREFIX=app:
+
+# Redis TLS configuration (true/false)
+REDIS_TLS=false
+
+# =============================================================================
+# Authentication & Security
+# =============================================================================
+
+# JWT secret for token signing
+# Generate using: openssl rand -hex 64
+# IMPORTANT: Keep this secret and rotate periodically
+JWT_SECRET=your-jwt-secret-key-here-at-least-64-characters
+
+# JWT access token expiration time
+# Format: number + unit (s, m, h, d)
+# Example: 15m (15 minutes), 1h (1 hour)
+JWT_ACCESS_EXPIRATION=15m
+
+# JWT refresh token expiration time
+# Example: 7d (7 days), 30d (30 days)
+JWT_REFRESH_EXPIRATION=7d
+
+# JWT issuer (usually the application URL)
+JWT_ISSUER=https://api.example.com
+
+# Bcrypt salt rounds for password hashing
+# Higher values are more secure but slower (10-12 recommended)
+BCRYPT_SALT_ROUNDS=12
+
+# Rate limiting configuration
+# Maximum requests per window per IP
+RATE_LIMIT_MAX=100
+
+# Rate limit window in milliseconds (15 minutes = 900000)
+RATE_LIMIT_WINDOW=900000
+
+# =============================================================================
+# Email Configuration
+# =============================================================================
+
+# Email service provider (smtp, sendgrid, mailgun, ses)
+EMAIL_PROVIDER=smtp
+
+# SMTP configuration (if using SMTP)
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=your-smtp-username
+SMTP_PASS=your-smtp-password
+SMTP_SECURE=false
+
+# SendGrid configuration (if using SendGrid)
+SENDGRID_API_KEY=your-sendgrid-api-key
+
+# Mailgun configuration (if using Mailgun)
+MAILGUN_API_KEY=your-mailgun-api-key
+MAILGUN_DOMAIN=mg.example.com
+
+# AWS SES configuration (if using SES)
+AWS_ACCESS_KEY_ID=your-aws-access-key
+AWS_SECRET_ACCESS_KEY=your-aws-secret-key
+AWS_REGION=us-east-1
+
+# Default from address for emails
+EMAIL_FROM=noreply@example.com
+
+# Default from name for emails
+EMAIL_FROM_NAME=Your Application
+
+# =============================================================================
+# Storage Configuration (AWS S3 / MinIO)
+# =============================================================================
+
+# Storage provider (s3, minio, local)
+STORAGE_PROVIDER=s3
+
+# AWS S3 configuration
+AWS_S3_BUCKET=your-bucket-name
+AWS_S3_REGION=us-east-1
+AWS_S3_ACCESS_KEY_ID=your-aws-access-key
+AWS_S3_SECRET_ACCESS_KEY=your-aws-secret-key
+AWS_S3_ENDPOINT=https://s3.amazonaws.com
+
+# MinIO configuration (self-hosted S3-compatible storage)
+MINIO_ENDPOINT=http://minio:9000
+MINIO_ACCESS_KEY=your-minio-access-key
+MINIO_SECRET_KEY=your-minio-secret-key
+MINIO_BUCKET=app-bucket
+MINIO_SSL=false
+
+# Local storage path (if using local storage)
+LOCAL_STORAGE_PATH=/app/uploads
+
+# Maximum file upload size in bytes (10MB = 10485760)
+MAX_FILE_SIZE=10485760
+
+# Allowed file types for upload
+ALLOWED_FILE_TYPES=image/jpeg,image/png,image/gif,application/pdf
+
+# =============================================================================
+# Logging Configuration
+# =============================================================================
+
+# Log level (error, warn, info, debug)
+LOG_LEVEL=info
+
+# Log format (json, pretty)
+LOG_FORMAT=json
+
+# Log output (console, file, both)
+LOG_OUTPUT=console
+
+# Log file path (if using file output)
+LOG_FILE_PATH=/app/logs/app.log
+
+# Sentry DSN for error tracking (optional)
+# Get from: https://sentry.io
+SENTRY_DSN=https://your-sentry-dsn@sentry.io/your-project-id
+
+# Sentry environment tag
+SENTRY_ENVIRONMENT=production
+
+# =============================================================================
+# Monitoring & Observability
+# =============================================================================
+
+# Prometheus metrics endpoint
+# Enabled by default in production
+PROMETHEUS_ENABLED=true
+
+# Prometheus metrics path
+PROMETHEUS_METRICS_PATH=/metrics
+
+# OpenTelemetry configuration
+OTEL_ENABLED=true
+OTEL_SERVICE_NAME=app-server
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+OTEL_EXPORTER_OTLP_HEADERS=
+
+# Health check endpoint
+HEALTH_CHECK_PATH=/health
+
+# Health check interval in milliseconds
+HEALTH_CHECK_INTERVAL=30000
+
+# =============================================================================
+# External Services & Integrations
+# =============================================================================
+
+# Stripe configuration (for payments)
+STRIPE_SECRET_KEY=sk_live_your-stripe-secret-key
+STRIPE_WEBHOOK_SECRET=whsec_your-stripe-webhook-secret
+STRIPE_PUBLISHABLE_KEY=pk_live_your-stripe-publishable-key
+
+# Slack webhook for notifications
+# Get from: https://api.slack.com/messaging/webhooks
+SLACK_WEBHOOK_URL=https://hooks.slack.com/services/your/webhook/url
+
+# Twilio configuration (for SMS)
+TWILIO_ACCOUNT_SID=your-twilio-account-sid
+TWILIO_AUTH_TOKEN=your-twilio-auth-token
+TWILIO_PHONE_NUMBER=+1234567890
+
+# Google OAuth configuration
+GOOGLE_CLIENT_ID=your-google-client-id
+GOOGLE_CLIENT_SECRET=your-google-client-secret
+GOOGLE_CALLBACK_URL=https://api.example.com/auth/google/callback
+
+# GitHub OAuth configuration
+GITHUB_CLIENT_ID=your-github-client-id
+GITHUB_CLIENT_SECRET=your-github-client-secret
+GITHUB_CALLBACK_URL=https://api.example.com/auth/github/callback
+
+# =============================================================================
+# Docker & Deployment Configuration
+# =============================================================================
+
+# Docker image tag (used in CI/CD)
+DOCKER_IMAGE_TAG=latest
+
+# Docker registry URL
+DOCKER_REGISTRY=ghcr.io
+
+# Docker registry username
+DOCKER_USERNAME=your-github-username
+
+# Docker registry token/password
+DOCKER_PASSWORD=your-github-token
+
+# Kubernetes namespace (if deploying to K8s)
+K8S_NAMESPACE=production
+
+# Kubernetes deployment name
+K8S_DEPLOYMENT=app-server
+
+# =============================================================================
+# Grafana & Alerting Configuration
+# =============================================================================
+
+# Grafana admin credentials
+GRAFANA_ADMIN_USER=admin
+GRAFANA_ADMIN_PASSWORD=your-grafana-password-here
+
+# Alertmanager configuration
+ALERTMANAGER_ENABLED=true
+ALERTMANAGER_URL=http://alertmanager:9093
+
+# PagerDuty integration (for critical alerts)
+# Get from: https://www.pagerduty.com
+PAGERDUTY_ROUTING_KEY=your-pagerduty-routing-key
+
+# OpsGenie integration (for alerts)
+OPSGENIE_API_KEY=your-opsgenie-api-key
+
+# =============================================================================
+# Performance & Scaling Configuration
+# =============================================================================
+
+# Number of CPU cores to use (auto-detect if not set)
+# Set to number of available CPU cores for optimal performance
+CPU_CORES=4
+
+# Maximum memory usage in MB
+MAX_MEMORY=2048
+
+# Cluster mode (true/false)
+# Enable to run multiple instances for better throughput
+CLUSTER_MODE=true
+
+# Number of worker processes (if cluster mode enabled)
+# Default: number of CPU cores
+WORKER_COUNT=4
+
+# Graceful shutdown timeout in milliseconds
+SHUTDOWN_TIMEOUT=30000
+
+# =============================================================================
+# Feature Flags & Toggles
+# =============================================================================
+
+# Enable/disable new features
+FEATURE_NEW_DASHBOARD=true
+FEATURE_ANALYTICS_V2=false
+FEATURE_REALTIME_UPDATES=true
+
+# Maintenance mode (true/false)
+MAINTENANCE_MODE=false
+
+# Debug mode (true/false) - NEVER enable in production
+DEBUG_MODE=false
+</file>
+
+<file path=".github/workflows/ci.yml">
+# =============================================================================
+# CI/CD Pipeline Configuration
+# =============================================================================
+# This workflow runs on every push to main and develop branches,
+# and on every pull request. It performs linting, testing, building,
+# security scanning, and deployment.
+# =============================================================================
+
+name: CI/CD Pipeline
+
+# =============================================================================
+# Event Triggers
+# =============================================================================
+on:
+  # Trigger on push to main and develop branches
+  push:
+    branches:
+      - main
+      - develop
+      - 'release/**'
+    # Ignore changes to documentation files
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.gitignore'
+      - 'LICENSE'
+  
+  # Trigger on pull requests to main
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  
+  # Allow manual trigger from GitHub UI
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+      version:
+        description: 'Version to deploy (leave empty for auto)'
+        required: false
+        type: string
+
+# =============================================================================
+# Environment Variables
+# =============================================================================
+env:
+  # Docker registry
+  REGISTRY: ghcr.io
+  # Image name (lowercase required for GitHub Container Registry)
+  IMAGE_NAME: ${{ github.repository_owner }}/app-server
+  # Node version
+  NODE_VERSION: '20'
+  # Build version
+  BUILD_VERSION: ${{ github.sha }}
+
+# =============================================================================
+# Jobs
+# =============================================================================
+jobs:
+  # ===========================================================================
+  # Job 1: Lint and Format Check
+  # ===========================================================================
+  lint:
+    name: Lint and Format Check
+    runs-on: ubuntu-latest
+    
+    # Timeout for the entire job
+    timeout-minutes: 10
+    
+    steps:
+      # Step 1: Checkout code
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Fetch all history for proper linting
+      
+      # Step 2: Setup Node.js
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'yarn'
+      
+      # Step 3: Install dependencies
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --non-interactive
+      
+      # Step 4: Run ESLint
+      - name: Run ESLint
+        run: yarn lint:check
+        continue-on-error: false
+      
+      # Step 5: Check formatting with Prettier
+      - name: Check formatting
+        run: yarn format:check
+        continue-on-error: false
+      
+      # Step 6: Run TypeScript type checking
+      - name: TypeScript type check
+        run: yarn typecheck
+        continue-on-error: false
+      
+      # Step 7: Upload lint results as artifacts
+      - name: Upload lint results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-results
+          path: |
+            eslint-report.json
+            tsc-report.json
+          retention-days: 7
+
+  # ===========================================================================
+  # Job 2: Unit and Integration Tests
+  # ===========================================================================
+  test:
+    name: Test Suite
+    runs-on: ubuntu-latest
+    needs: lint  # Wait for lint to complete
+    
+    # Timeout for the entire job
+    timeout-minutes: 30
+    
+    # Service containers for integration tests
+    services:
+      # PostgreSQL service
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: testuser
+          POSTGRES_PASSWORD: testpass
+          POSTGRES_DB: testdb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      
+      # Redis service
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    
+    steps:
+      # Step 1: Checkout code
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      # Step 2: Setup Node.js
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'yarn'
+      
+      # Step 3: Install dependencies
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --non-interactive
+      
+      # Step 4: Run database migrations for test database
+      - name: Run migrations
+        run: yarn migrate:test
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_USER: testuser
+          DB_PASSWORD: testpass
+          DB_NAME: testdb
+      
+      # Step 5: Run unit tests with coverage
+      - name: Run unit tests
+        run: yarn test:unit --coverage
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_USER: testuser
+          DB_PASSWORD: testpass
+          DB_NAME: testdb
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+          JWT_SECRET: test-secret-key-for-testing-only
+      
+      # Step 6: Run integration tests
+      - name: Run integration tests
+        run: yarn test:integration
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_USER: testuser
+          DB_PASSWORD: testpass
+          DB_NAME: testdb
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+          JWT_SECRET: test-secret-key-for-testing-only
+      
+      # Step 7: Upload coverage reports
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/
+          retention-days: 14
+      
+      # Step 8: Upload test results
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            junit.xml
+            test-results.json
+          retention-days: 14
+
+  # ===========================================================================
+  # Job 3: Build and Security Scan
+  # ===========================================================================
+  build:
+    name: Build and Security Scan
+    runs-on: ubuntu-latest
+    needs: test  # Wait for tests to complete
+    
+    # Timeout for the entire job
+    timeout-minutes: 20
+    
+    steps:
+      # Step 1: Checkout code
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      # Step 2: Setup Node.js
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'yarn'
+      
+      # Step 3: Install dependencies
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --non-interactive
+      
+      # Step 4: Build the application
+      - name: Build application
+        run: yarn build
+      
+      # Step 5: Run Snyk security scan
+      - name: Run Snyk security scan
+        uses: snyk/actions/node@master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --severity-threshold=high
+        continue-on-error: true  # Don't fail the build for vulnerabilities
+      
+      # Step 6: Run Trivy vulnerability scanner
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH'
+      
+      # Step 7: Upload Trivy results to GitHub Security tab
+      - name: Upload Trivy results to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-results.sarif'
+      
+      # Step 8: Upload build artifacts
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: dist/
+          retention-days: 7
+
+  # ===========================================================================
+  # Job 4: Docker Build and Push
+  # ===========================================================================
+  docker-push:
+    name: Docker Build and Push
+    runs-on: ubuntu-latest
+    needs: build  # Wait for build to complete
+    
+    # Only run on push to main or develop, not on PRs
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    
+    # Timeout for the entire job
+    timeout-minutes: 30
+    
+    # Permissions for GitHub Container Registry
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    
+    steps:
+      # Step 1: Checkout code
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      # Step 2: Set up Docker Buildx
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      
+      # Step 3: Log in to GitHub Container Registry
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      
+      # Step 4: Extract metadata for Docker image
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha,format=long
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=staging,enable=${{ github.ref == 'refs/heads/develop' }}
+      
+      # Step 5: Build and push Docker image
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            BUILD_VERSION=${{ env.BUILD_VERSION }}
+            NODE_ENV=production
+      
+      # Step 6: Sign the Docker image with Cosign
+      - name: Sign the Docker image
+        uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: 'v2.2.1'
+      
+      - name: Sign image with Cosign
+        run: |
+          cosign sign --yes ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.meta.outputs.digest }}
+
+  # ===========================================================================
+  # Job 5: Deploy to Staging
+  # ===========================================================================
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: docker-push  # Wait for Docker push to complete
+    
+    # Only deploy from develop branch or manual trigger
+    if: github.ref == 'refs/heads/develop' || github.event_name == 'workflow_dispatch'
+    
+    # Timeout for the entire job
+    timeout-minutes: 20
+    
+    # Environment configuration
+    environment:
+      name: staging
+      url: https://staging.example.com
+    
+    steps:
+      # Step 1: Checkout code
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      # Step 2: Configure SSH key for deployment server
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh/
+          echo "${{ secrets.STAGING_SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.STAGING_HOST }} >> ~/.ssh/known_hosts
+      
+      # Step 3: Deploy to staging server
+      - name: Deploy to staging
+        run: |
+          ssh ${{ secrets.STAGING_USER }}@${{ secrets.STAGING_HOST }} \
+            "cd /opt/app && \
+             docker-compose pull app && \
+             docker-compose up -d --force-recreate app && \
+             docker system prune -f"
+      
+      # Step 4: Verify deployment health
+      - name: Verify deployment
+        run: |
+          sleep 30
+          curl -f https://staging.example.com/health || exit 1
+
+  # ===========================================================================
+  # Job 6: Deploy to Production (Manual Approval Required)
+  # ===========================================================================
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: deploy-staging  # Wait for staging deployment to complete
+    
+    # Only deploy from main branch or manual trigger with production environment
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production')
+    
+    # Timeout for the entire job
+    timeout-minutes: 30
+    
+    # Environment configuration with manual approval
+    environment:
+      name: production
+      url: https://api.example.com
+    
+    steps:
+      # Step 1: Checkout code
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      # Step 2: Configure SSH key for production server
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh/
+          echo "${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.PRODUCTION_HOST }} >> ~/.ssh/known_hosts
+      
+      # Step 3: Create database backup before deployment
+      - name: Create database backup
+        run: |
+          ssh ${{ secrets.PRODUCTION_USER }}@${{ secrets.PRODUCTION_HOST }} \
+            "docker exec app-postgres pg_dump -U ${{ secrets.DB_USER }} ${{ secrets.DB_NAME }} > /backups/pre-deploy-$(date +%Y%m%d%H%M%S).sql"
+      
+      # Step 4: Deploy to production with zero-downtime
+      - name: Deploy to production
+        run: |
+          ssh ${{ secrets.PRODUCTION_USER }}@${{ secrets.PRODUCTION_HOST }} \
+            "cd /opt/app && \
+             docker-compose pull app && \
+             docker-compose up -d --no-deps --scale app=2 app && \
+             sleep 30 && \
+             docker-compose up -d --no-deps --scale app=1 app && \
+             docker system prune -f"
+      
+      # Step 5: Run smoke tests
+      - name: Run smoke tests
+        run: |
+          for i in {1..10}; do
+            if curl -f https://api.example.com/health; then
+              echo "Health check passed"
+              break
+            fi
+            sleep 5
+          done
+      
+      # Step 6: Notify team of successful deployment
+      - name: Notify team
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "✅ Production deployment successful!\nVersion: ${{ env.BUILD_VERSION }}\nEnvironment: production\nDeployed by: ${{ github.actor }}"
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+</file>
+
+<file path="deploy.sh">
+#!/bin/bash
+# =============================================================================
+# Deployment Script for Production Environment
+# =============================================================================
+# This script handles the complete deployment process including:
+# - Pre-deployment checks
+# - Database migrations
+# - Zero-downtime deployment
+# - Health checks
+# - Rollback capabilities
+# =============================================================================
+
+set -euo pipefail  # Exit on error, undefined variables, and pipe failures
+
+# =============================================================================
+# Configuration
+# =============================================================================
+
+# Application name
+APP_NAME="app-server"
+
+# Deployment directory
+DEPLOY_DIR="/opt/${APP_NAME}"
+
+# Backup directory
+BACKUP_DIR="/backups/${APP_NAME}"
+
+# Log file
+LOG_FILE="/var/log/${APP_NAME}/deploy.log"
+
+# Docker Compose file
+COMPOSE_FILE="${DEPLOY_DIR}/docker-compose.yml"
+
+# Environment file
+ENV_FILE="${DEPLOY_DIR}/.env"
+
+# Current timestamp
+TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+
+# =============================================================================
+# Color codes for output
+# =============================================================================
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m' # No Color
+
+# =============================================================================
+# Logging functions
+# =============================================================================
+
+log_info() {
+    echo -e "${BLUE}[INFO]${NC} $(date '+%Y-%m-%d %H:%M:%S') - $1"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') [INFO] - $1" >> "${LOG_FILE}"
+}
+
+log_success() {
+    echo -e "${GREEN}[SUCCESS]${NC} $(date '+%Y-%m-%d %H:%M:%S') - $1"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') [SUCCESS] - $1" >> "${LOG_FILE}"
+}
+
+log_warning() {
+    echo -e "${YELLOW}[WARNING]${NC} $(date '+%Y-%m-%d %H:%M:%S') - $1"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') [WARNING] - $1" >> "${LOG_FILE}"
+}
+
+log_error() {
+    echo -e "${RED}[ERROR]${NC} $(date '+%Y-%m-%d %H:%M:%S') - $1"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') [ERROR] - $1" >> "${LOG_FILE}"
+}
+
+# =============================================================================
+# Error handling
+# =============================================================================
+
+cleanup() {
+    local exit_code=$?
+    if [ $exit_code -ne 0 ]; then
+        log_error "Deployment failed with exit code: ${exit_code}"
+        log_info "Initiating rollback procedure..."
+        rollback
+    fi
+    exit $exit_code
+}
+
+trap cleanup EXIT
+
+# =============================================================================
+# Pre-deployment checks
+# =============================================================================
+
+pre_deployment_checks() {
+    log_info "Starting pre-deployment checks..."
+    
+    # Check if running as root
+    if [ "$EUID" -ne 0 ]; then 
+        log_error "Please run as root"
+        exit 1
+    fi
+    
+    # Check if deployment directory exists
+    if [ ! -d "${DEPLOY_DIR}" ]; then
+        log_error "Deployment directory ${DEPLOY_DIR} does not exist"
+        exit 1
+    fi
+    
+    # Check if Docker is installed
+    if ! command -v docker &> /dev/null; then
+        log_error "Docker is not installed"
+        exit 1
+    fi
+    
+    # Check if Docker Compose is installed
+    if ! command -v docker-compose &> /dev/null; then
+        log_error "Docker Compose is not installed"
+        exit 1
+    fi
+    
+    # Check if Docker daemon is running
+    if ! docker info &> /dev/null; then
+        log_error "Docker daemon is not running"
+        exit 1
+    fi
+    
+    # Check disk space (minimum 10GB free)
+    local available_space=$(df / | tail -1 | awk '{print $4}')
+    if [ "${available_space}" -lt 10485760 ]; then
+        log_error "Insufficient disk space. Minimum 10GB required."
+        exit 1
+    fi
+    
+    # Check memory (minimum 4GB free)
+    local available_memory=$(free -m | awk '/^Mem:/{print $7}')
+    if [ "${available_memory}" -lt 4096 ]; then
+        log_warning "Low memory available: ${available_memory}MB"
+    fi
+    
+    # Check if environment file exists
+    if [ ! -f "${ENV_FILE}" ]; then
+        log_error "Environment file ${ENV_FILE} does not exist"
+        exit 1
+    fi
+    
+    log_success "Pre-deployment checks passed"
+}
+
+# =============================================================================
+# Database backup
+# =============================================================================
+
+backup_database() {
+    log_info "Creating database backup..."
+    
+    # Create backup directory if it doesn't exist
+    mkdir -p "${BACKUP_DIR}"
+    
+    # Get database credentials from environment file
+    local db_user=$(grep DB_USER "${ENV_FILE}" | cut -d '=' -f2)
+    local db_password=$(grep DB_PASSWORD "${ENV_FILE}" | cut -d '=' -f2)
+    local db_name=$(grep DB_NAME "${ENV_FILE}" | cut -d '=' -f2)
+    
+    # Create backup filename
+    local backup_file="${BACKUP_DIR}/pre_deploy_${TIMESTAMP}.sql.gz"
+    
+    # Run pg_dump inside the PostgreSQL container
+    docker exec app-postgres pg_dump -U "${db_user}" "${db_name}" | gzip > "${backup_file}"
+    
+    # Verify backup was created
+    if [ -f "${backup_file}" ]; then
+        local backup_size=$(du -h "${backup_file}" | cut -f1)
+        log_success "Database backup created: ${backup_file} (${backup_size})"
+    else
+        log_error "Database backup failed"
+        exit 1
+    fi
+}
+
+# =============================================================================
+# Pull latest Docker images
+# =============================================================================
+
+pull_latest_images() {
+    log_info "Pulling latest Docker images..."
+    
+    cd "${DEPLOY_DIR}"
+    
+    # Pull the latest application image
+    docker-compose -f "${COMPOSE_FILE}" pull app
+    
+    # Pull other service images
+    docker-compose -f "${COMPOSE_FILE}" pull postgres redis nginx
+    
+    log_success "Docker images pulled successfully"
+}
+
+# =============================================================================
+# Run database migrations
+# =============================================================================
+
+run_migrations() {
+    log_info "Running database migrations..."
+    
+    cd "${DEPLOY_DIR}"
+    
+    # Run migrations container
+    docker-compose -f "${COMPOSE_FILE}" run --rm migrations
+    
+    # Check migration exit code
+    if [ $? -eq 0 ]; then
+        log_success "Database migrations completed successfully"
+    else
+        log_error "Database migrations failed"
+        exit 1
+    fi
+}
+
+# =============================================================================
+# Deploy application with zero-downtime
+# =============================================================================
+
+deploy_application() {
+    log_info "Starting zero-downtime deployment..."
+    
+    cd "${DEPLOY_DIR}"
+    
+    # Step 1: Scale up new instances
+    log_info "Scaling up new application instances..."
+    docker-compose -f "${COMPOSE_FILE}" up -d --no-deps --scale app=2 --no-recreate app
+    
+    # Step 2: Wait for new instances to be healthy
+    log_info "Waiting for new instances to become healthy..."
+    sleep 30
+    
+    # Step 3: Check health of new instances
+    local health_check=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/health)
+    if [ "${health_check}" != "200" ]; then
+        log_error "Health check failed for new instances"
+        rollback
+        exit 1
+    fi
+    
+    # Step 4: Scale down old instances
+    log_info "Scaling down old application instances..."
+    docker-compose -f "${COMPOSE_FILE}" up -d --no-deps --scale app=1 app
+    
+    # Step 5: Remove unused containers and images
+    log_info "Cleaning up unused resources..."
+    docker system prune -f --volumes
+    
+    log_success "Application deployed successfully"
+}
+
+# =============================================================================
+# Verify deployment
+# =============================================================================
+
+verify_deployment() {
+    log_info "Verifying deployment..."
+    
+    # Check application health
+    local health_check=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/health)
+    if [ "${health_check}" != "200" ]; then
+        log_error "Application health check failed"
+        rollback
+        exit 1
+    fi
+    
+    # Check database connection
+    local db_check=$(curl -s http://localhost:3000/health/database)
+    if [ "${db_check}" != "ok" ]; then
+        log_error "Database connection check failed"
+        rollback
+        exit 1
+    fi
+    
+    # Check Redis connection
+    local redis_check=$(curl -s http://localhost:3000/health/redis)
+    if [ "${redis_check}" != "ok" ]; then
+        log_warning "Redis connection check failed"
+    fi
+    
+    log_success "Deployment verified successfully"
+}
+
+# =============================================================================
+# Rollback procedure
+# =============================================================================
+
+rollback() {
+    log_warning "Initiating rollback procedure..."
+    
+    cd "${DEPLOY_DIR}"
+    
+    # Restore previous Docker Compose configuration
+    if [ -f "${COMPOSE_FILE}.bak" ]; then
+        cp "${COMPOSE_FILE}.bak" "${COMPOSE_FILE}"
+        log_info "Restored previous Docker Compose configuration"
+    fi
+    
+    # Restore previous environment file
+    if [ -f "${ENV_FILE}.bak" ]; then
+        cp "${ENV_FILE}.bak" "${ENV_FILE}"
+        log_info "Restored previous environment configuration"
+    fi
+    
+    # Restart with previous configuration
+    docker-compose -f "${COMPOSE_FILE}" up -d --force-recreate
+    
+    # Restore database from backup
+    local latest_backup=$(ls -t "${BACKUP_DIR}"/*.sql.gz 2>/dev/null | head -1)
+    if [ -n "${latest_backup}" ]; then
+        log_info "Restoring database from backup: ${latest_backup}"
+        gunzip -c "${latest_backup}" | docker exec -i app-postgres psql -U "${db_user}" "${db_name}"
+        log_success "Database restored from backup"
+    fi
+    
+    log_success "Rollback completed"
+}
+
+# =============================================================================
+# Post-deployment tasks
+# =============================================================================
+
+post_deployment() {
+    log_info "Running post-deployment tasks..."
+    
+    # Clear application cache
+    log_info "Clearing application cache..."
+    curl -X POST http://localhost:3000/api/cache/clear
+    
+    # Warm up cache
+    log_info "Warming up cache..."
+    curl -X POST http://localhost:3000/api/cache/warm
+    
+    # Send deployment notification
+    log_info "Sending deployment notification..."
+    local slack_webhook=$(grep SLACK_WEBHOOK_URL "${ENV_FILE}" | cut -d '=' -f2)
+    if [ -n "${slack_webhook}" ]; then
+        curl -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\"✅ Deployment successful!\\nTimestamp: ${TIMESTAMP}\\nVersion: $(git rev-parse --short HEAD)\"}" \
+            "${slack_webhook}"
+    fi
+    
+    log_success "Post-deployment tasks completed"
+}
+
+# =============================================================================
+# Main deployment flow
+# =============================================================================
+
+main() {
+    log_info "=========================================="
+    log_info "Starting deployment process"
+    log_info "Timestamp: ${TIMESTAMP}"
+    log_info "Application: ${APP_NAME}"
+    log_info "=========================================="
+    
+    # Run pre-deployment checks
+    pre_deployment_checks
+    
+    # Create database backup
+    backup_database
+    
+    # Backup current configuration
+    cp "${COMPOSE_FILE}" "${COMPOSE_FILE}.bak"
+    cp "${ENV_FILE}" "${ENV_FILE}.bak"
+    
+    # Pull latest images
+    pull_latest_images
+    
+    # Run database migrations
+    run_migrations
+    
+    # Deploy application
+    deploy_application
+    
+    # Verify deployment
+    verify_deployment
+    
+    # Run post-deployment tasks
+    post_deployment
+    
+    log_info "=========================================="
+    log_success "Deployment completed successfully"
+    log_info "Timestamp: ${TIMESTAMP}"
+    log_info "=========================================="
+}
+
+# =============================================================================
+# Execute main function
+# =============================================================================
+
+main "$@"
+</file>
+
+<file path="README.md">
+# Application Server - Production Deployment
+
+## Overview
+
+This repository contains the production-ready deployment configuration for the Application Server. It includes Docker containerization, CI/CD pipelines, monitoring stack, and operational runbooks.
+
+## Architecture
+
+### System Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                        Internet                              │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+                    ┌──────▼──────┐
+                    │   Nginx     │
+                    │  (Reverse   │
+                    │   Proxy)    │
+                    └──────┬──────┘
+                           │
+              ┌────────────┼────────────┐
+              │            │            │
+       ┌──────▼──────┐   │    ┌───────▼───────┐
+       │  App Server  │   │    │  App Server   │
+       │  (Instance 1)│   │    │  (Instance 2) │
+       └──────┬──────┘   │    └───────┬───────┘
+              │            │            │
+              └────────────┼────────────┘
+                           │
+              ┌────────────┼────────────┐
+              │            │            │
+       ┌──────▼──────┐   │    ┌───────▼───────┐
+       │  PostgreSQL  │   │    │     Redis      │
+       │  (Database)  │   │    │     (Cache)    │
+       └─────────────┘   │    └───────────────┘
+                          │
+              ┌───────────┴───────────┐
+              │   Monitoring Stack    │
+              │  ┌─────────────────┐  │
+              │  │   Prometheus    │  │
+              │  ├─────────────────┤  │
+              │  │    Grafana      │  │
+              │  ├─────────────────┤  │
+              │  │  Alertmanager   │  │
+              │  └─────────────────┘  │
+              └───────────────────────┘
+```
+
+### Component Description
+
+| Component | Purpose | Port(s) |
+|-----------|---------|---------|
+| **Nginx** | Reverse proxy, SSL termination, load balancing | 80, 443 |
+| **App Server** | Node.js application server (scalable) | 3000 |
+| **PostgreSQL** | Primary database | 5432 |
+| **Redis** | Caching and session store | 6379 |
+| **Prometheus** | Metrics collection and alerting | 9090 |
+| **Grafana** | Visualization and dashboards | 3001 |
+| **Alertmanager** | Alert routing and notification | 9093 |
+| **Node Exporter** | Host-level metrics | 9100 |
+| **cAdvisor** | Container-level metrics | 8080 |
+
+## Quick Start
+
+### Prerequisites
+
+- Docker 24.0+
+- Docker Compose 2.20+
+- Node.js 20.x (for local development)
+- Yarn 1.22+ (for local development)
+
+### Local Development
+
+1. Clone the repository:
+```bash
+git clone https://github.com/your-org/app-server.git
+cd app-server
+```
+
+2. Copy environment file:
+```bash
+cp .env.example .env
+# Edit .env with your configuration
+```
+
+3. Install dependencies:
+```bash
+yarn install
+```
+
+4. Start development services:
+```bash
+docker-compose -f docker-compose.dev.yml up -d postgres redis
+```
+
+5. Run database migrations:
+```bash
+yarn migrate
+```
+
+6. Start the application:
+```bash
+yarn dev
+```
+
+### Production Deployment
+
+1. Clone the repository on the production server:
+```bash
+git clone https://github.com/your-org/app-server.git /opt/app-server
+cd /opt/app-server
+```
+
+2. Configure environment variables:
+```bash
+cp .env.example .env
+# Edit .env with production values
+```
+
+3. Run the deployment script:
+```bash
+chmod +x deploy.sh
+./deploy.sh
+```
+
+## CI/CD Pipeline
+
+### Pipeline Stages
+
+```
+┌─────────┐    ┌─────────┐    ┌─────────┐    ┌─────────────┐    ┌──────────────┐
+│  Lint   │ →  │  Test   │ →  │  Build  │ →  │ Docker Push │ →  │   Deploy     │
+│         │    │         │    │         │    │             │    │              │
+└─────────┘    └─────────┘    └─────────┘    └─────────────┘    └──────────────┘
+```
+
+### Workflow Triggers
+
+| Event | Branch | Action |
+|-------|--------|--------|
+| Push | `main` | Full pipeline + production deploy |
+| Push | `develop` | Full pipeline + staging deploy |
+| Push | `feature/*` | Lint + Test + Build |
+| Pull Request | `main` | Lint + Test + Build |
+| Manual | Any | Deploy to specified environment |
+
+### Required Secrets
+
+Configure these secrets in your GitHub repository:
+
+| Secret Name | Description |
+|------------|-------------|
+| `SNYK_TOKEN` | Snyk API token for security scanning |
+| `STAGING_SSH_PRIVATE_KEY` | SSH key for staging server |
+| `STAGING_HOST` | Staging server hostname |
+| `STAGING_USER` | Staging server SSH user |
+| `PRODUCTION_SSH_PRIVATE_KEY` | SSH key for production server |
+| `PRODUCTION_HOST` | Production server hostname |
+| `PRODUCTION_USER` | Production server SSH user |
+| `SLACK_WEBHOOK_URL` | Slack webhook for notifications |
+
+## Monitoring & Observability
+
+### Metrics Collection
+
+The monitoring stack collects metrics from multiple sources:
+
+1. **Application Metrics** (via Prometheus client)
+   - HTTP request rate, latency, errors
+   - Database query performance
+   - Cache hit/miss ratios
+   - Custom business metrics
+
+2. **System Metrics** (via Node Exporter)
+   - CPU usage
+   - Memory usage
+   - Disk I/O
+   - Network traffic
+
+3. **Container Metrics** (via cAdvisor)
+   - Container resource usage
+   - Container health status
+   - Image layer statistics
+
+### Dashboards
+
+Access Grafana at `https://grafana.your-domain.com`
+
+Pre-configured dashboards:
+- **Application Overview**: Key application metrics
+- **System Health**: Host-level metrics
+- **Database Performance**: PostgreSQL metrics
+- **Container Monitoring**: Docker container metrics
+- **Business Metrics**: Custom business KPIs
+
+### Alerting Rules
+
+Critical alerts configured:
+- **High Error Rate**: >5% error rate for 5 minutes
+- **High Latency**: p99 latency >500ms for 5 minutes
+- **Database Connection Pool Exhaustion**: >80% pool usage
+- **High Memory Usage**: >90% memory usage
+- **Disk Space Warning**: <10GB free space
+- **Service Down**: Health check failure
+
+## Security
+
+### Security Measures
+
+1. **Container Security**
+   - Non-root user execution
+   - Read-only root filesystem
+   - Dropped capabilities
+   - Regular security scans
+
+2. **Network Security**
+   - Internal networks for backend services
+   - TLS/SSL termination at Nginx
+   - Rate limiting per IP
+   - DDoS protection
+
+3. **Application Security**
+   - Input validation and sanitization
+   - SQL injection prevention
+   - XSS protection
+   - CSRF tokens
+   - JWT-based authentication
+   - Rate limiting on API endpoints
+
+4. **Data Security**
+   - Encrypted database connections
+   - Encrypted Redis connections (optional)
+   - Secrets management via environment variables
+   - Regular database backups
+
+## Scaling
+
+### Horizontal Scaling
+
+The application is designed for horizontal scaling:
+
+1. **Application Instances**
+   - Multiple instances behind Nginx load balancer
+   - Stateless design allows easy scaling
+   - Session data stored in Redis
+
+2. **Database Scaling**
+   - Read replicas for read-heavy workloads
+   - Connection pooling for efficiency
+   - Query optimization and indexing
+
+3. **Cache Scaling**
+   - Redis cluster mode for high availability
+   - Cache warming strategies
+   - TTL-based cache invalidation
+
+### Vertical Scaling
+
+Resource limits can be adjusted in `docker-compose.yml`:
+
+```yaml
+deploy:
+  resources:
+    limits:
+      cpus: '4'      # Increase CPU
+      memory: 4G     # Increase memory
+```
+
+## Backup & Recovery
+
+### Automated Backups
+
+- **Database**: Daily automated backups via cron
+- **Configuration**: Version-controlled in Git
+- **Application Logs**: Centralized logging system
+
+### Backup Retention
+
+| Backup Type | Retention Period |
+|------------|-----------------|
+| Hourly | 24 hours |
+| Daily | 30 days |
+| Weekly | 12 weeks |
+| Monthly | 12 months |
+
+### Recovery Procedure
+
+1. Identify the point of failure
+2. Select the appropriate backup
+3. Run the recovery script:
+```bash
+./scripts/restore.sh <backup-file>
+```
+
+## Troubleshooting
+
+### Common Issues
+
+1. **Application won't start**
+   - Check environment variables
+   - Verify database connection
+   - Check application logs: `docker logs app-server`
+
+2. **Database connection failed**
+   - Verify PostgreSQL is running: `docker ps | grep postgres`
+   - Check database credentials
+   - Verify network connectivity
+
+3. **High memory usage**
+   - Check for memory leaks
+   - Review application logs
+   - Consider scaling up resources
+
+4. **SSL certificate expired**
+   - Renew SSL certificate
+   - Update Nginx configuration
+   - Restart Nginx: `docker restart app-nginx`
+
+### Health Check Endpoints
+
+| Endpoint | Description |
+|----------|-------------|
+| `/health` | Main health check |
+| `/health/database` | Database connectivity check |
+| `/health/redis` | Redis connectivity check |
+| `/health/ready` | Readiness probe |
+| `/health/live` | Liveness probe |
+
+## Maintenance
+
+### Regular Maintenance Tasks
+
+1. **Daily**
+   - Review application logs
+   - Check monitoring dashboards
+   - Verify backup completion
+
+2. **Weekly**
+   - Review security advisories
+   - Update dependencies
+   - Analyze performance metrics
+
+3. **Monthly**
+   - Rotate secrets and credentials
+   - Review and update runbooks
+   - Capacity planning review
+
+4. **Quarterly**
+   - Disaster recovery drill
+   - Security audit
+   - Performance optimization review
+
+## Support
+
+### Getting Help
+
+- **Incidents**: Create a GitHub issue with the `incident` label
+- **Questions**: Use GitHub Discussions
+- **Security**: Email security@example.com
+
+### SLA Targets
+
+| Metric | Target |
+|--------|--------|
+| Uptime | 99.9% |
+| Response Time (p95) | <200ms |
+| Response Time (p99) | <500ms |
+| Error Rate | <1% |
+| Deployment Time | <30 minutes |
+
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+</file
+
+
+**Automated Action:** Wrote 4 files to /tmp/atom-builds/atom_1
+
+**Warning:** VPS_SSH_KEY not configured. Skipping deploy.

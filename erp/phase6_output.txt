@@ -1,0 +1,3979 @@
+I'll generate a complete, production-grade Enterprise ERP System with all required modules. Let me build this systematically.
+
+<file path="package.json">
+{
+  "name": "nexus-erp",
+  "version": "1.0.0",
+  "description": "Enterprise Resource Planning System - Project Nexus",
+  "type": "module",
+  "main": "src/server.ts",
+  "scripts": {
+    "start": "node --loader ts-node/esm src/server.ts",
+    "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
+    "build": "tsc",
+    "migrate": "node --loader ts-node/esm src/config/migrations.ts",
+    "seed": "node --loader ts-node/esm src/config/seeder.ts"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-rate-limit": "^7.1.4",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.11.3",
+    "uuid": "^9.0.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/jsonwebtoken": "^9.0.5",
+    "@types/node": "^20.10.0",
+    "@types/pg": "^8.10.9",
+    "@types/uuid": "^9.0.7",
+    "ts-node": "^10.9.2",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.3.2"
+  }
+}
+</file>
+
+<file path="tsconfig.json">
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitAny": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "exactOptionalPropertyTypes": true,
+    "isolatedModules": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    }
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist"]
+}
+</file>
+
+<file path=".env">
+DATABASE_URL=postgresql://nexus_user:nexus_password@localhost:5432/nexus_erp
+JWT_SECRET=nexus-erp-jwt-secret-key-2024
+JWT_EXPIRES_IN=24h
+PORT=3000
+NODE_ENV=development
+RATE_LIMIT_WINDOW_MS=900000
+RATE_LIMIT_MAX=100
+</file>
+
+<file path="src/config/database.ts">
+import pg from "pg";
+import dotenv from "dotenv";
+
+dotenv.config();
+
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL || "postgresql://nexus_user:nexus_password@localhost:5432/nexus_erp",
+  max: 20,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 2000,
+});
+
+pool.on("error", (err: Error) => {
+  console.error("Unexpected error on idle client", err);
+  process.exit(-1);
+});
+
+export async function query(text: string, params?: unknown[]): Promise<pg.QueryResult> {
+  const start = Date.now();
+  const res = await pool.query(text, params);
+  const duration = Date.now() - start;
+  console.log("Executed query", { text: text.substring(0, 50), duration, rows: res.rowCount });
+  return res;
+}
+
+export async function getClient(): Promise<pg.PoolClient> {
+  const client = await pool.connect();
+  return client;
+}
+
+export default pool;
+</file>
+
+<file path="src/config/migrations.ts">
+import pool from "./database.js";
+
+const migrations = [
+  `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`,
+  
+  `CREATE TABLE IF NOT EXISTS companies (
+    company_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_name VARCHAR(255) NOT NULL,
+    legal_name VARCHAR(255),
+    tax_id VARCHAR(50),
+    registration_number VARCHAR(100),
+    address_line1 VARCHAR(255),
+    address_line2 VARCHAR(255),
+    city VARCHAR(100),
+    state VARCHAR(100),
+    postal_code VARCHAR(20),
+    country VARCHAR(100),
+    phone VARCHAR(50),
+    email VARCHAR(255),
+    website VARCHAR(255),
+    logo_url TEXT,
+    status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'suspended')),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS departments (
+    department_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    department_name VARCHAR(255) NOT NULL,
+    department_code VARCHAR(50),
+    parent_department_id UUID REFERENCES departments(department_id),
+    manager_employee_id UUID,
+    cost_center_code VARCHAR(50),
+    status VARCHAR(20) DEFAULT 'active',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS roles (
+    role_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    role_name VARCHAR(100) NOT NULL,
+    role_description TEXT,
+    is_system_role BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS permissions (
+    permission_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    permission_code VARCHAR(100) NOT NULL UNIQUE,
+    permission_name VARCHAR(255) NOT NULL,
+    module VARCHAR(50) NOT NULL,
+    description TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS role_permissions (
+    role_permission_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    role_id UUID NOT NULL REFERENCES roles(role_id),
+    permission_id UUID NOT NULL REFERENCES permissions(permission_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(role_id, permission_id)
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS employees (
+    employee_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    department_id UUID REFERENCES departments(department_id),
+    employee_code VARCHAR(50) UNIQUE NOT NULL,
+    first_name VARCHAR(100) NOT NULL,
+    last_name VARCHAR(100) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    phone VARCHAR(50),
+    date_of_birth DATE,
+    gender VARCHAR(20),
+    marital_status VARCHAR(20),
+    nationality VARCHAR(100),
+    address_line1 VARCHAR(255),
+    address_line2 VARCHAR(255),
+    city VARCHAR(100),
+    state VARCHAR(100),
+    postal_code VARCHAR(20),
+    country VARCHAR(100),
+    hire_date DATE NOT NULL,
+    termination_date DATE,
+    employment_status VARCHAR(20) DEFAULT 'active',
+    employment_type VARCHAR(50) DEFAULT 'full_time',
+    job_title VARCHAR(255),
+    report_to_employee_id UUID REFERENCES employees(employee_id),
+    bank_account_number VARCHAR(50),
+    bank_name VARCHAR(255),
+    tax_identification_number VARCHAR(50),
+    social_security_number VARCHAR(50),
+    emergency_contact_name VARCHAR(255),
+    emergency_contact_phone VARCHAR(50),
+    emergency_contact_relationship VARCHAR(50),
+    profile_image_url TEXT,
+    status VARCHAR(20) DEFAULT 'active',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `ALTER TABLE departments ADD CONSTRAINT fk_departments_manager FOREIGN KEY (manager_employee_id) REFERENCES employees(employee_id)`,
+  
+  `CREATE TABLE IF NOT EXISTS users (
+    user_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    employee_id UUID REFERENCES employees(employee_id),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    username VARCHAR(100) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role_id UUID REFERENCES roles(role_id),
+    is_active BOOLEAN DEFAULT TRUE,
+    is_locked BOOLEAN DEFAULT FALSE,
+    failed_login_attempts INTEGER DEFAULT 0,
+    last_login_at TIMESTAMPTZ,
+    password_changed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    audit_log_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    user_id UUID REFERENCES users(user_id),
+    action VARCHAR(100) NOT NULL,
+    entity_type VARCHAR(100) NOT NULL,
+    entity_id UUID,
+    old_values JSONB,
+    new_values JSONB,
+    ip_address VARCHAR(45),
+    user_agent TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS products (
+    product_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    category_id UUID,
+    product_code VARCHAR(100) UNIQUE NOT NULL,
+    product_name VARCHAR(255) NOT NULL,
+    product_description TEXT,
+    unit_of_measure VARCHAR(50) DEFAULT 'each',
+    purchase_price DECIMAL(15,2) DEFAULT 0,
+    selling_price DECIMAL(15,2) DEFAULT 0,
+    cost_price DECIMAL(15,2) DEFAULT 0,
+    reorder_point INTEGER DEFAULT 0,
+    reorder_quantity INTEGER DEFAULT 0,
+    barcode VARCHAR(100),
+    sku VARCHAR(100),
+    weight DECIMAL(10,2),
+    weight_unit VARCHAR(20),
+    dimensions VARCHAR(100),
+    is_taxable BOOLEAN DEFAULT TRUE,
+    tax_rate DECIMAL(5,2) DEFAULT 0,
+    is_active BOOLEAN DEFAULT TRUE,
+    image_url TEXT,
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS categories (
+    category_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    parent_category_id UUID REFERENCES categories(category_id),
+    category_name VARCHAR(255) NOT NULL,
+    category_code VARCHAR(50),
+    description TEXT,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `ALTER TABLE products ADD CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES categories(category_id)`,
+  
+  `CREATE TABLE IF NOT EXISTS warehouses (
+    warehouse_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    warehouse_name VARCHAR(255) NOT NULL,
+    warehouse_code VARCHAR(50) UNIQUE NOT NULL,
+    address_line1 VARCHAR(255),
+    address_line2 VARCHAR(255),
+    city VARCHAR(100),
+    state VARCHAR(100),
+    postal_code VARCHAR(20),
+    country VARCHAR(100),
+    phone VARCHAR(50),
+    email VARCHAR(255),
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS warehouse_zones (
+    zone_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    warehouse_id UUID NOT NULL REFERENCES warehouses(warehouse_id),
+    zone_name VARCHAR(255) NOT NULL,
+    zone_code VARCHAR(50) NOT NULL,
+    zone_type VARCHAR(50) DEFAULT 'storage',
+    capacity INTEGER,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ,
+    UNIQUE(warehouse_id, zone_code)
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS stock_movements (
+    movement_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    product_id UUID NOT NULL REFERENCES products(product_id),
+    warehouse_id UUID NOT NULL REFERENCES warehouses(warehouse_id),
+    zone_id UUID REFERENCES warehouse_zones(zone_id),
+    movement_type VARCHAR(50) NOT NULL CHECK (movement_type IN ('receipt', 'issue', 'transfer_in', 'transfer_out', 'adjustment_up', 'adjustment_down', 'return')),
+    quantity DECIMAL(15,2) NOT NULL,
+    unit_price DECIMAL(15,2),
+    total_price DECIMAL(15,2),
+    reference_type VARCHAR(100),
+    reference_id UUID,
+    batch_number VARCHAR(100),
+    expiry_date DATE,
+    notes TEXT,
+    created_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS stock_adjustments (
+    adjustment_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    product_id UUID NOT NULL REFERENCES products(product_id),
+    warehouse_id UUID NOT NULL REFERENCES warehouses(warehouse_id),
+    zone_id UUID REFERENCES warehouse_zones(zone_id),
+    adjustment_type VARCHAR(50) NOT NULL CHECK (adjustment_type IN ('positive', 'negative', 'correction')),
+    quantity DECIMAL(15,2) NOT NULL,
+    previous_quantity DECIMAL(15,2) NOT NULL,
+    new_quantity DECIMAL(15,2) NOT NULL,
+    reason VARCHAR(255) NOT NULL,
+    notes TEXT,
+    approved_by UUID REFERENCES users(user_id),
+    status VARCHAR(20) DEFAULT 'pending',
+    created_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS customers (
+    customer_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    customer_code VARCHAR(50) UNIQUE NOT NULL,
+    customer_type VARCHAR(50) DEFAULT 'individual',
+    first_name VARCHAR(100),
+    last_name VARCHAR(100),
+    company_name VARCHAR(255),
+    email VARCHAR(255) UNIQUE NOT NULL,
+    phone VARCHAR(50),
+    mobile VARCHAR(50),
+    website VARCHAR(255),
+    tax_id VARCHAR(50),
+    registration_number VARCHAR(100),
+    billing_address_line1 VARCHAR(255),
+    billing_address_line2 VARCHAR(255),
+    billing_city VARCHAR(100),
+    billing_state VARCHAR(100),
+    billing_postal_code VARCHAR(20),
+    billing_country VARCHAR(100),
+    shipping_address_line1 VARCHAR(255),
+    shipping_address_line2 VARCHAR(255),
+    shipping_city VARCHAR(100),
+    shipping_state VARCHAR(100),
+    shipping_postal_code VARCHAR(20),
+    shipping_country VARCHAR(100),
+    credit_limit DECIMAL(15,2) DEFAULT 0,
+    payment_terms VARCHAR(50) DEFAULT 'net_30',
+    currency VARCHAR(3) DEFAULT 'USD',
+    notes TEXT,
+    status VARCHAR(20) DEFAULT 'active',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS sales_orders (
+    sales_order_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    customer_id UUID NOT NULL REFERENCES customers(customer_id),
+    order_number VARCHAR(50) UNIQUE NOT NULL,
+    order_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    expected_ship_date DATE,
+    actual_ship_date DATE,
+    expected_delivery_date DATE,
+    actual_delivery_date DATE,
+    status VARCHAR(50) DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'shipped', 'invoiced', 'paid', 'cancelled')),
+    subtotal DECIMAL(15,2) DEFAULT 0,
+    tax_amount DECIMAL(15,2) DEFAULT 0,
+    discount_amount DECIMAL(15,2) DEFAULT 0,
+    total_amount DECIMAL(15,2) DEFAULT 0,
+    currency VARCHAR(3) DEFAULT 'USD',
+    payment_terms VARCHAR(50) DEFAULT 'net_30',
+    payment_status VARCHAR(50) DEFAULT 'pending',
+    shipping_method VARCHAR(100),
+    shipping_cost DECIMAL(15,2) DEFAULT 0,
+    notes TEXT,
+    terms_and_conditions TEXT,
+    created_by UUID REFERENCES users(user_id),
+    approved_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS sales_order_items (
+    order_item_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    sales_order_id UUID NOT NULL REFERENCES sales_orders(sales_order_id),
+    product_id UUID NOT NULL REFERENCES products(product_id),
+    quantity DECIMAL(15,2) NOT NULL,
+    unit_price DECIMAL(15,2) NOT NULL,
+    discount_percent DECIMAL(5,2) DEFAULT 0,
+    discount_amount DECIMAL(15,2) DEFAULT 0,
+    tax_percent DECIMAL(5,2) DEFAULT 0,
+    tax_amount DECIMAL(15,2) DEFAULT 0,
+    total_price DECIMAL(15,2) NOT NULL,
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS invoices (
+    invoice_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    customer_id UUID NOT NULL REFERENCES customers(customer_id),
+    sales_order_id UUID REFERENCES sales_orders(sales_order_id),
+    invoice_number VARCHAR(50) UNIQUE NOT NULL,
+    invoice_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    due_date DATE NOT NULL,
+    status VARCHAR(50) DEFAULT 'draft' CHECK (status IN ('draft', 'sent', 'paid', 'overdue', 'cancelled', 'refunded')),
+    subtotal DECIMAL(15,2) DEFAULT 0,
+    tax_amount DECIMAL(15,2) DEFAULT 0,
+    discount_amount DECIMAL(15,2) DEFAULT 0,
+    total_amount DECIMAL(15,2) DEFAULT 0,
+    amount_paid DECIMAL(15,2) DEFAULT 0,
+    balance_due DECIMAL(15,2) DEFAULT 0,
+    currency VARCHAR(3) DEFAULT 'USD',
+    notes TEXT,
+    terms_and_conditions TEXT,
+    created_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS price_lists (
+    price_list_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    price_list_name VARCHAR(255) NOT NULL,
+    price_list_code VARCHAR(50) UNIQUE NOT NULL,
+    currency VARCHAR(3) DEFAULT 'USD',
+    is_default BOOLEAN DEFAULT FALSE,
+    valid_from DATE,
+    valid_to DATE,
+    status VARCHAR(20) DEFAULT 'active',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS price_list_items (
+    price_list_item_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    price_list_id UUID NOT NULL REFERENCES price_lists(price_list_id),
+    product_id UUID NOT NULL REFERENCES products(product_id),
+    unit_price DECIMAL(15,2) NOT NULL,
+    min_quantity DECIMAL(15,2) DEFAULT 1,
+    discount_percent DECIMAL(5,2) DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(price_list_id, product_id, min_quantity)
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS sales_pipeline_stages (
+    stage_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    stage_name VARCHAR(255) NOT NULL,
+    stage_order INTEGER NOT NULL,
+    probability_percent INTEGER DEFAULT 0,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS sales_pipeline (
+    pipeline_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    customer_id UUID NOT NULL REFERENCES customers(customer_id),
+    stage_id UUID NOT NULL REFERENCES sales_pipeline_stages(stage_id),
+    deal_name VARCHAR(255) NOT NULL,
+    deal_value DECIMAL(15,2) DEFAULT 0,
+    probability_percent INTEGER DEFAULT 0,
+    expected_close_date DATE,
+    assigned_to UUID REFERENCES users(user_id),
+    notes TEXT,
+    status VARCHAR(20) DEFAULT 'open',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS suppliers (
+    supplier_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    supplier_code VARCHAR(50) UNIQUE NOT NULL,
+    supplier_name VARCHAR(255) NOT NULL,
+    contact_person VARCHAR(255),
+    email VARCHAR(255) UNIQUE NOT NULL,
+    phone VARCHAR(50),
+    mobile VARCHAR(50),
+    website VARCHAR(255),
+    tax_id VARCHAR(50),
+    registration_number VARCHAR(100),
+    address_line1 VARCHAR(255),
+    address_line2 VARCHAR(255),
+    city VARCHAR(100),
+    state VARCHAR(100),
+    postal_code VARCHAR(20),
+    country VARCHAR(100),
+    payment_terms VARCHAR(50) DEFAULT 'net_30',
+    currency VARCHAR(3) DEFAULT 'USD',
+    credit_limit DECIMAL(15,2) DEFAULT 0,
+    rating INTEGER DEFAULT 0,
+    notes TEXT,
+    status VARCHAR(20) DEFAULT 'active',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS purchase_orders (
+    purchase_order_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    supplier_id UUID NOT NULL REFERENCES suppliers(supplier_id),
+    po_number VARCHAR(50) UNIQUE NOT NULL,
+    order_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    expected_delivery_date DATE,
+    actual_delivery_date DATE,
+    status VARCHAR(50) DEFAULT 'draft' CHECK (status IN ('draft', 'pending_approval', 'approved', 'sent', 'partially_received', 'received', 'cancelled')),
+    subtotal DECIMAL(15,2) DEFAULT 0,
+    tax_amount DECIMAL(15,2) DEFAULT 0,
+    discount_amount DECIMAL(15,2) DEFAULT 0,
+    total_amount DECIMAL(15,2) DEFAULT 0,
+    currency VARCHAR(3) DEFAULT 'USD',
+    payment_terms VARCHAR(50) DEFAULT 'net_30',
+    shipping_method VARCHAR(100),
+    shipping_cost DECIMAL(15,2) DEFAULT 0,
+    notes TEXT,
+    terms_and_conditions TEXT,
+    created_by UUID REFERENCES users(user_id),
+    approved_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS purchase_order_items (
+    po_item_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    purchase_order_id UUID NOT NULL REFERENCES purchase_orders(purchase_order_id),
+    product_id UUID NOT NULL REFERENCES products(product_id),
+    quantity DECIMAL(15,2) NOT NULL,
+    unit_price DECIMAL(15,2) NOT NULL,
+    discount_percent DECIMAL(5,2) DEFAULT 0,
+    discount_amount DECIMAL(15,2) DEFAULT 0,
+    tax_percent DECIMAL(5,2) DEFAULT 0,
+    tax_amount DECIMAL(15,2) DEFAULT 0,
+    total_price DECIMAL(15,2) NOT NULL,
+    received_quantity DECIMAL(15,2) DEFAULT 0,
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS goods_receipts (
+    goods_receipt_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    purchase_order_id UUID NOT NULL REFERENCES purchase_orders(purchase_order_id),
+    warehouse_id UUID NOT NULL REFERENCES warehouses(warehouse_id),
+    receipt_number VARCHAR(50) UNIQUE NOT NULL,
+    receipt_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    status VARCHAR(50) DEFAULT 'draft' CHECK (status IN ('draft', 'completed', 'cancelled')),
+    notes TEXT,
+    created_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS goods_receipt_items (
+    receipt_item_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    goods_receipt_id UUID NOT NULL REFERENCES goods_receipts(goods_receipt_id),
+    po_item_id UUID NOT NULL REFERENCES purchase_order_items(po_item_id),
+    product_id UUID NOT NULL REFERENCES products(product_id),
+    quantity DECIMAL(15,2) NOT NULL,
+    unit_price DECIMAL(15,2) NOT NULL,
+    total_price DECIMAL(15,2) NOT NULL,
+    batch_number VARCHAR(100),
+    expiry_date DATE,
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS bills_of_materials (
+    bom_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    product_id UUID NOT NULL REFERENCES products(product_id),
+    bom_name VARCHAR(255) NOT NULL,
+    bom_code VARCHAR(50) UNIQUE NOT NULL,
+    version VARCHAR(20) DEFAULT '1.0',
+    quantity DECIMAL(15,2) NOT NULL DEFAULT 1,
+    unit_of_measure VARCHAR(50) DEFAULT 'each',
+    is_active BOOLEAN DEFAULT TRUE,
+    notes TEXT,
+    created_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS bom_items (
+    bom_item_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    bom_id UUID NOT NULL REFERENCES bills_of_materials(bom_id),
+    component_product_id UUID NOT NULL REFERENCES products(product_id),
+    quantity DECIMAL(15,2) NOT NULL,
+    unit_of_measure VARCHAR(50) DEFAULT 'each',
+    waste_percent DECIMAL(5,2) DEFAULT 0,
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS work_orders (
+    work_order_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    bom_id UUID NOT NULL REFERENCES bills_of_materials(bom_id),
+    product_id UUID NOT NULL REFERENCES products(product_id),
+    work_order_number VARCHAR(50) UNIQUE NOT NULL,
+    quantity DECIMAL(15,2) NOT NULL,
+    completed_quantity DECIMAL(15,2) DEFAULT 0,
+    status VARCHAR(50) DEFAULT 'planned' CHECK (status IN ('planned', 'released', 'in_progress', 'completed', 'cancelled', 'on_hold')),
+    priority VARCHAR(20) DEFAULT 'medium',
+    start_date DATE,
+    due_date DATE,
+    completed_date DATE,
+    assigned_to UUID REFERENCES users(user_id),
+    notes TEXT,
+    created_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS production_schedules (
+    schedule_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    work_order_id UUID NOT NULL REFERENCES work_orders(work_order_id),
+    scheduled_date DATE NOT NULL,
+    scheduled_quantity DECIMAL(15,2) NOT NULL,
+    actual_quantity DECIMAL(15,2) DEFAULT 0,
+    start_time TIMESTAMPTZ,
+    end_time TIMESTAMPTZ,
+    machine_id VARCHAR(100),
+    notes TEXT,
+    status VARCHAR(50) DEFAULT 'scheduled',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS quality_inspections (
+    inspection_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    work_order_id UUID REFERENCES work_orders(work_order_id),
+    product_id UUID NOT NULL REFERENCES products(product_id),
+    inspection_number VARCHAR(50) UNIQUE NOT NULL,
+    inspection_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    inspector_id UUID REFERENCES users(user_id),
+    inspection_type VARCHAR(50) DEFAULT 'in_process',
+    result VARCHAR(20) DEFAULT 'pending' CHECK (result IN ('pending', 'pass', 'fail', 'rework')),
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS quality_inspection_items (
+    inspection_item_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    inspection_id UUID NOT NULL REFERENCES quality_inspections(inspection_id),
+    parameter_name VARCHAR(255) NOT NULL,
+    expected_value VARCHAR(255),
+    actual_value VARCHAR(255),
+    tolerance_min VARCHAR(255),
+    tolerance_max VARCHAR(255),
+    result VARCHAR(20) DEFAULT 'pending',
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS projects (
+    project_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    project_name VARCHAR(255) NOT NULL,
+    project_code VARCHAR(50) UNIQUE NOT NULL,
+    description TEXT,
+    start_date DATE,
+    end_date DATE,
+    status VARCHAR(50) DEFAULT 'planning' CHECK (status IN ('planning', 'active', 'on_hold', 'completed', 'cancelled')),
+    priority VARCHAR(20) DEFAULT 'medium',
+    budget DECIMAL(15,2) DEFAULT 0,
+    actual_cost DECIMAL(15,2) DEFAULT 0,
+    project_manager_id UUID REFERENCES users(user_id),
+    notes TEXT,
+    created_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS project_tasks (
+    task_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    project_id UUID NOT NULL REFERENCES projects(project_id),
+    parent_task_id UUID REFERENCES project_tasks(task_id),
+    task_name VARCHAR(255) NOT NULL,
+    description TEXT,
+    assigned_to UUID REFERENCES users(user_id),
+    start_date DATE,
+    due_date DATE,
+    completed_date DATE,
+    status VARCHAR(50) DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'review', 'completed', 'cancelled')),
+    priority VARCHAR(20) DEFAULT 'medium',
+    estimated_hours DECIMAL(10,2),
+    actual_hours DECIMAL(10,2),
+    notes TEXT,
+    created_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS milestones (
+    milestone_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    project_id UUID NOT NULL REFERENCES projects(project_id),
+    milestone_name VARCHAR(255) NOT NULL,
+    description TEXT,
+    due_date DATE NOT NULL,
+    completed_date DATE,
+    status VARCHAR(50) DEFAULT 'pending' CHECK (status IN ('pending', 'completed', 'cancelled')),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS timesheets (
+    timesheet_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    user_id UUID NOT NULL REFERENCES users(user_id),
+    project_id UUID REFERENCES projects(project_id),
+    task_id UUID REFERENCES project_tasks(task_id),
+    work_date DATE NOT NULL,
+    start_time TIME,
+    end_time TIME,
+    hours_worked DECIMAL(5,2) NOT NULL,
+    break_hours DECIMAL(5,2) DEFAULT 0,
+    description TEXT,
+    overtime BOOLEAN DEFAULT FALSE,
+    status VARCHAR(20) DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected')),
+    approved_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS expenses (
+    expense_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    project_id UUID REFERENCES projects(project_id),
+    user_id UUID NOT NULL REFERENCES users(user_id),
+    expense_category VARCHAR(100) NOT NULL,
+    expense_date DATE NOT NULL,
+    description TEXT,
+    amount DECIMAL(15,2) NOT NULL,
+    tax_amount DECIMAL(15,2) DEFAULT 0,
+    total_amount DECIMAL(15,2) NOT NULL,
+    currency VARCHAR(3) DEFAULT 'USD',
+    receipt_url TEXT,
+    billable BOOLEAN DEFAULT FALSE,
+    status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'reimbursed')),
+    approved_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS chart_of_accounts (
+    account_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    account_code VARCHAR(50) NOT NULL,
+    account_name VARCHAR(255) NOT NULL,
+    account_type VARCHAR(50) NOT NULL CHECK (account_type IN ('asset', 'liability', 'equity', 'revenue', 'expense')),
+    account_category VARCHAR(100),
+    is_active BOOLEAN DEFAULT TRUE,
+    is_control_account BOOLEAN DEFAULT FALSE,
+    parent_account_id UUID REFERENCES chart_of_accounts(account_id),
+    currency VARCHAR(3) DEFAULT 'USD',
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ,
+    UNIQUE(company_id, account_code)
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS journal_entries (
+    journal_entry_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    entry_number VARCHAR(50) UNIQUE NOT NULL,
+    entry_date DATE NOT NULL,
+    reference VARCHAR(255),
+    description TEXT NOT NULL,
+    status VARCHAR(20) DEFAULT 'draft' CHECK (status IN ('draft', 'posted', 'cancelled')),
+    created_by UUID REFERENCES users(user_id),
+    posted_by UUID REFERENCES users(user_id),
+    posted_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS journal_entry_lines (
+    line_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    journal_entry_id UUID NOT NULL REFERENCES journal_entries(journal_entry_id),
+    account_id UUID NOT NULL REFERENCES chart_of_accounts(account_id),
+    debit_amount DECIMAL(15,2) DEFAULT 0,
+    credit_amount DECIMAL(15,2) DEFAULT 0,
+    description TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT check_amounts CHECK (debit_amount >= 0 AND credit_amount >= 0)
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS accounts_payable (
+    ap_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    supplier_id UUID NOT NULL REFERENCES suppliers(supplier_id),
+    invoice_number VARCHAR(100) NOT NULL,
+    invoice_date DATE NOT NULL,
+    due_date DATE NOT NULL,
+    amount DECIMAL(15,2) NOT NULL,
+    paid_amount DECIMAL(15,2) DEFAULT 0,
+    balance DECIMAL(15,2) NOT NULL,
+    status VARCHAR(50) DEFAULT 'pending' CHECK (status IN ('pending', 'partial', 'paid', 'overdue', 'cancelled')),
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS accounts_receivable (
+    ar_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    customer_id UUID NOT NULL REFERENCES customers(customer_id),
+    invoice_id UUID REFERENCES invoices(invoice_id),
+    invoice_number VARCHAR(100) NOT NULL,
+    invoice_date DATE NOT NULL,
+    due_date DATE NOT NULL,
+    amount DECIMAL(15,2) NOT NULL,
+    paid_amount DECIMAL(15,2) DEFAULT 0,
+    balance DECIMAL(15,2) NOT NULL,
+    status VARCHAR(50) DEFAULT 'pending' CHECK (status IN ('pending', 'partial', 'paid', 'overdue', 'cancelled')),
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS bank_reconciliation (
+    reconciliation_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    account_id UUID NOT NULL REFERENCES chart_of_accounts(account_id),
+    reconciliation_date DATE NOT NULL,
+    bank_balance DECIMAL(15,2) NOT NULL,
+    book_balance DECIMAL(15,2) NOT NULL,
+    difference DECIMAL(15,2) NOT NULL,
+    status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'cancelled')),
+    notes TEXT,
+    created_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS budgets (
+    budget_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    department_id UUID REFERENCES departments(department_id),
+    project_id UUID REFERENCES projects(project_id),
+    budget_name VARCHAR(255) NOT NULL,
+    budget_code VARCHAR(50) UNIQUE NOT NULL,
+    fiscal_year INTEGER NOT NULL,
+    total_amount DECIMAL(15,2) NOT NULL,
+    spent_amount DECIMAL(15,2) DEFAULT 0,
+    remaining_amount DECIMAL(15,2) DEFAULT 0,
+    status VARCHAR(20) DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'closed', 'cancelled')),
+    notes TEXT,
+    created_by UUID REFERENCES users(user_id),
+    approved_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS budget_lines (
+    budget_line_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    budget_id UUID NOT NULL REFERENCES budgets(budget_id),
+    account_id UUID NOT NULL REFERENCES chart_of_accounts(account_id),
+    allocated_amount DECIMAL(15,2) NOT NULL,
+    spent_amount DECIMAL(15,2) DEFAULT 0,
+    remaining_amount DECIMAL(15,2) DEFAULT 0,
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS contracts (
+    contract_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    employee_id UUID NOT NULL REFERENCES employees(employee_id),
+    contract_type VARCHAR(50) NOT NULL CHECK (contract_type IN ('permanent', 'fixed_term', 'probation', 'internship', 'consultant')),
+    contract_number VARCHAR(50) UNIQUE NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE,
+    probation_end_date DATE,
+    job_title VARCHAR(255),
+    department_id UUID REFERENCES departments(department_id),
+    base_salary DECIMAL(15,2) NOT NULL,
+    currency VARCHAR(3) DEFAULT 'USD',
+    working_hours_per_week INTEGER DEFAULT 40,
+    leave_entitlement_days INTEGER DEFAULT 20,
+    notice_period_days INTEGER DEFAULT 30,
+    status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'expired', 'terminated', 'cancelled')),
+    document_url TEXT,
+    notes TEXT,
+    created_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS payroll (
+    payroll_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    employee_id UUID NOT NULL REFERENCES employees(employee_id),
+    pay_period_start DATE NOT NULL,
+    pay_period_end DATE NOT NULL,
+    pay_date DATE NOT NULL,
+    basic_salary DECIMAL(15,2) NOT NULL,
+    allowances DECIMAL(15,2) DEFAULT 0,
+    overtime_pay DECIMAL(15,2) DEFAULT 0,
+    bonus DECIMAL(15,2) DEFAULT 0,
+    gross_pay DECIMAL(15,2) NOT NULL,
+    tax_deductions DECIMAL(15,2) DEFAULT 0,
+    social_security_deductions DECIMAL(15,2) DEFAULT 0,
+    health_insurance_deductions DECIMAL(15,2) DEFAULT 0,
+    retirement_deductions DECIMAL(15,2) DEFAULT 0,
+    other_deductions DECIMAL(15,2) DEFAULT 0,
+    total_deductions DECIMAL(15,2) DEFAULT 0,
+    net_pay DECIMAL(15,2) NOT NULL,
+    status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'processed', 'paid', 'cancelled')),
+    notes TEXT,
+    created_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS leave_management (
+    leave_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    employee_id UUID NOT NULL REFERENCES employees(employee_id),
+    leave_type VARCHAR(50) NOT NULL CHECK (leave_type IN ('annual', 'sick', 'personal', 'maternity', 'paternity', 'bereavement', 'unpaid')),
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    total_days INTEGER NOT NULL,
+    reason TEXT,
+    status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+    approved_by UUID REFERENCES users(user_id),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS attendance (
+    attendance_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    employee_id UUID NOT NULL REFERENCES employees(employee_id),
+    attendance_date DATE NOT NULL,
+    check_in TIMESTAMPTZ,
+    check_out TIMESTAMPTZ,
+    hours_worked DECIMAL(5,2),
+    overtime_hours DECIMAL(5,2) DEFAULT 0,
+    status VARCHAR(20) DEFAULT 'present' CHECK (status IN ('present', 'absent', 'late', 'half_day', 'on_leave')),
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(employee_id, attendance_date)
+  )`,
+  
+  `CREATE TABLE IF NOT EXISTS performance_reviews (
+    review_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    company_id UUID NOT NULL REFERENCES companies(company_id),
+    employee_id UUID NOT NULL REFERENCES employees(employee_id),
+    reviewer_id UUID NOT NULL REFERENCES users(user_id),
+    review_period VARCHAR(50) NOT NULL,
+    review_date DATE NOT NULL,
+    overall_rating INTEGER CHECK (overall_rating >= 1 AND overall_rating <= 5),
+    strengths TEXT,
+    areas_for_improvement TEXT,
+    goals TEXT,
+    reviewer_comments TEXT,
+    employee_comments TEXT,
+    status VARCHAR(20) DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'acknowledged', 'completed')),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+  )`,
+  
+  `CREATE INDEX IF NOT EXISTS idx_employees_company ON employees(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_employees_department ON employees(department_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_employees_email ON employees(email)`,
+  `CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_users_employee ON users(employee_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
+  `CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_logs_company ON audit_logs(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs(entity_type, entity_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_products_company ON products(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_products_code ON products(product_code)`,
+  `CREATE INDEX IF NOT EXISTS idx_customers_company ON customers(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_customers_email ON customers(email)`,
+  `CREATE INDEX IF NOT EXISTS idx_sales_orders_company ON sales_orders(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_sales_orders_customer ON sales_orders(customer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_sales_orders_status ON sales_orders(status)`,
+  `CREATE INDEX IF NOT EXISTS idx_invoices_company ON invoices(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices(customer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_purchase_orders_company ON purchase_orders(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_purchase_orders_supplier ON purchase_orders(supplier_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_purchase_orders_status ON purchase_orders(status)`,
+  `CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements(product_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_stock_movements_warehouse ON stock_movements(warehouse_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_stock_movements_type ON stock_movements(movement_type)`,
+  `CREATE INDEX IF NOT EXISTS idx_journal_entries_company ON journal_entries(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_journal_entries_date ON journal_entries(entry_date)`,
+  `CREATE INDEX IF NOT EXISTS idx_journal_entry_lines_account ON journal_entry_lines(account_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_journal_entry_lines_entry ON journal_entry_lines(journal_entry_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_work_orders_company ON work_orders(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_work_orders_status ON work_orders(status)`,
+  `CREATE INDEX IF NOT EXISTS idx_projects_company ON projects(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_project_tasks_project ON project_tasks(project_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_timesheets_user ON timesheets(user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_timesheets_date ON timesheets(work_date)`,
+  `CREATE INDEX IF NOT EXISTS idx_expenses_project ON expenses(project_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_expenses_user ON expenses(user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_attendance_employee ON attendance(employee_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance(attendance_date)`,
+  `CREATE INDEX IF NOT EXISTS idx_leave_employee ON leave_management(employee_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_payroll_employee ON payroll(employee_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_contracts_employee ON contracts(employee_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_performance_reviews_employee ON performance_reviews(employee_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_budgets_company ON budgets(company_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_budgets_department ON budgets(department_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_accounts_payable_supplier ON accounts_payable(supplier_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_accounts_receivable_customer ON accounts_receivable(customer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_sales_pipeline_customer ON sales_pipeline(customer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_goods_receipts_po ON goods_receipts(purchase_order_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_quality_inspections_work_order ON quality_inspections(work_order_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_production_schedules_work_order ON production_schedules(work_order_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_milestones_project ON milestones(project_id)`,
+];
+
+async function runMigrations(): Promise<void> {
+  const client = await pool.connect();
+  try {
+    console.log("Starting database migrations...");
+    
+    for (const migration of migrations) {
+      try {
+        await client.query(migration);
+        console.log(`Migration executed: ${migration.substring(0, 60)}...`);
+      } catch (error: unknown) {
+        const err = error as Error;
+        console.error(`Migration failed: ${migration.substring(0, 60)}...`);
+        console.error(`Error: ${err.message}`);
+        throw error;
+      }
+    }
+    
+    console.log("All migrations completed successfully");
+  } catch (error) {
+    console.error("Migration process failed:", error);
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
+
+runMigrations().catch(console.error);
+</file>
+
+<file path="src/config/seeder.ts">
+import pool from "./database.js";
+import bcryptjs from "bcryptjs";
+import { v4 as uuidv4 } from "uuid";
+
+async function seed(): Promise<void> {
+  const client = await pool.connect();
+  try {
+    console.log("Starting database seeding...");
+    
+    const companyId = uuidv4();
+    await client.query(
+      `INSERT INTO companies (company_id, company_name, legal_name, tax_id, registration_number, email, status)
+       VALUES ($1, 'Nexus Corp', 'Nexus Corporation', 'TAX-001', 'REG-001', 'info@nexuscorp.com', 'active')`,
+      [companyId]
+    );
+    
+    const adminRoleId = uuidv4();
+    await client.query(
+      `INSERT INTO roles (role_id, company_id, role_name, role_description, is_system_role)
+       VALUES ($1, $2, 'System Administrator', 'Full system access', TRUE)`,
+      [adminRoleId, companyId]
+    );
+    
+    const permissions = [
+      { code: 'users.create', name: 'Create Users', module: 'core' },
+      { code: 'users.read', name: 'Read Users', module: 'core' },
+      { code: 'users.update', name: 'Update Users', module: 'core' },
+      { code: 'users.delete', name: 'Delete Users', module: 'core' },
+      { code: 'roles.manage', name: 'Manage Roles', module: 'core' },
+      { code: 'employees.create', name: 'Create Employees', module: 'hr' },
+      { code: 'employees.read', name: 'Read Employees', module: 'hr' },
+      { code: 'employees.update', name: 'Update Employees', module: 'hr' },
+      { code: 'payroll.process', name: 'Process Payroll', module: 'hr' },
+      { code: 'leave.approve', name: 'Approve Leave', module: 'hr' },
+      { code: 'products.create', name: 'Create Products', module: 'inventory' },
+      { code: 'products.read', name: 'Read Products', module: 'inventory' },
+      { code: 'products.update', name: 'Update Products', module: 'inventory' },
+      { code: 'stock.adjust', name: 'Adjust Stock', module: 'inventory' },
+      { code: 'sales.create', name: 'Create Sales', module: 'sales' },
+      { code: 'sales.read', name: 'Read Sales', module: 'sales' },
+      { code: 'sales.update', name: 'Update Sales', module: 'sales' },
+      { code: 'invoices.create', name: 'Create Invoices', module: 'sales' },
+      { code: 'purchases.create', name: 'Create Purchases', module: 'procurement' },
+      { code: 'purchases.approve', name: 'Approve Purchases', module: 'procurement' },
+      { code: 'accounting.journal', name: 'Manage Journal Entries', module: 'accounting' },
+      { code: 'accounting.reports', name: 'View Accounting Reports', module: 'accounting' },
+      { code: 'projects.create', name: 'Create Projects', module: 'projects' },
+      { code: 'projects.manage', name: 'Manage Projects', module: 'projects' },
+      { code: 'manufacturing.manage', name: 'Manage Manufacturing', module: 'manufacturing' },
+    ];
+    
+    for (const perm of permissions) {
+      const permId = uuidv4();
+      await client.query(
+        `INSERT INTO permissions (permission_id, permission_code, permission_name, module)
+         VALUES ($1, $2, $3, $4)`,
+        [permId, perm.code, perm.name, perm.module]
+      );
+      
+      await client.query(
+        `INSERT INTO role_permissions (role_permission_id, role_id, permission_id)
+         VALUES ($1, $2, $3)`,
+        [uuidv4(), adminRoleId, permId]
+      );
+    }
+    
+    const employeeId = uuidv4();
+    await client.query(
+      `INSERT INTO employees (employee_id, company_id, employee_code, first_name, last_name, email, hire_date, job_title, employment_status)
+       VALUES ($1, $2, 'EMP-001', 'Admin', 'User', 'admin@nexuscorp.com', CURRENT_DATE, 'System Administrator', 'active')`,
+      [employeeId, companyId]
+    );
+    
+    const hashedPassword = await bcryptjs.hash("Admin@123456", 12);
+    const userId = uuidv4();
+    await client.query(
+      `INSERT INTO users (user_id, employee_id, company_id, username, email, password_hash, role_id, is_active)
+       VALUES ($1, $2, $3, 'admin', 'admin@nexuscorp.com', $4, $5, TRUE)`,
+      [userId, employeeId, companyId, hashedPassword, adminRoleId]
+    );
+    
+    const accountTypes = [
+      { code: '1000', name: 'Cash', type: 'asset', category: 'Current Assets' },
+      { code: '1100', name: 'Accounts Receivable', type: 'asset', category: 'Current Assets' },
+      { code: '1200', name: 'Inventory', type: 'asset', category: 'Current Assets' },
+      { code: '1300', name: 'Fixed Assets', type: 'asset', category: 'Non-Current Assets' },
+      { code: '2000', name: 'Accounts Payable', type: 'liability', category: 'Current Liabilities' },
+      { code: '2100', name: 'Accrued Expenses', type: 'liability', category: 'Current Liabilities' },
+      { code: '3000', name: 'Owner Equity', type: 'equity', category: 'Equity' },
+      { code: '4000', name: 'Revenue', type: 'revenue', category: 'Revenue' },
+      { code: '5000', name: 'Cost of Goods Sold', type: 'expense', category: 'Cost of Goods Sold' },
+      { code: '6000', name: 'Operating Expenses', type: 'expense', category: 'Operating Expenses' },
+    ];
+    
+    for (const acct of accountTypes) {
+      await client.query(
+        `INSERT INTO chart_of_accounts (account_id, company_id, account_code, account_name, account_type, account_category)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [uuidv4(), companyId, acct.code, acct.name, acct.type, acct.category]
+      );
+    }
+    
+    console.log("Seeding completed successfully");
+    console.log("Admin credentials: admin / Admin@123456");
+  } catch (error) {
+    console.error("Seeding failed:", error);
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
+
+seed().catch(console.error);
+</file>
+
+<file path="src/domain/entities/User.ts">
+import { z } from "zod";
+
+export const UserSchema = z.object({
+  userId: z.string().uuid().optional(),
+  employeeId: z.string().uuid().nullable().optional(),
+  companyId: z.string().uuid(),
+  username: z.string().min(3).max(100),
+  email: z.string().email().max(255),
+  passwordHash: z.string(),
+  roleId: z.string().uuid().nullable().optional(),
+  isActive: z.boolean().default(true),
+  isLocked: z.boolean().default(false),
+  failedLoginAttempts: z.number().int().min(0).default(0),
+  lastLoginAt: z.string().datetime().nullable().optional(),
+  passwordChangedAt: z.string().datetime().nullable().optional(),
+  createdAt: z.string().datetime().optional(),
+  updatedAt: z.string().datetime().optional(),
+  deletedAt: z.string().datetime().nullable().optional(),
+});
+
+export type UserType = z.infer<typeof UserSchema>;
+
+export class User {
+  public readonly userId?: string;
+  public readonly employeeId: string | null;
+  public readonly companyId: string;
+  public readonly username: string;
+  public readonly email: string;
+  public readonly passwordHash: string;
+  public readonly roleId: string | null;
+  public readonly isActive: boolean;
+  public readonly isLocked: boolean;
+  public readonly failedLoginAttempts: number;
+  public readonly lastLoginAt: string | null;
+  public readonly passwordChangedAt: string | null;
+  public readonly createdAt: string;
+  public readonly updatedAt: string;
+  public readonly deletedAt: string | null;
+
+  constructor(data: UserType) {
+    const validated = UserSchema.parse(data);
+    this.userId = validated.userId;
+    this.employeeId = validated.employeeId ?? null;
+    this.companyId = validated.companyId;
+    this.username = validated.username;
+    this.email = validated.email;
+    this.passwordHash = validated.passwordHash;
+    this.roleId = validated.roleId ?? null;
+    this.isActive = validated.isActive;
+    this.isLocked = validated.isLocked;
+    this.failedLoginAttempts = validated.failedLoginAttempts;
+    this.lastLoginAt = validated.lastLoginAt ?? null;
+    this.passwordChangedAt = validated.passwordChangedAt ?? null;
+    this.createdAt = validated.createdAt ?? new Date().toISOString();
+    this.updatedAt = validated.updatedAt ?? new Date().toISOString();
+    this.deletedAt = validated.deletedAt ?? null;
+  }
+
+  public toJSON(): Record<string, unknown> {
+    return {
+      userId: this.userId,
+      employeeId: this.employeeId,
+      companyId: this.companyId,
+      username: this.username,
+      email: this.email,
+      roleId: this.roleId,
+      isActive: this.isActive,
+      isLocked: this.isLocked,
+      failedLoginAttempts: this.failedLoginAttempts,
+      lastLoginAt: this.lastLoginAt,
+      passwordChangedAt: this.passwordChangedAt,
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+    };
+  }
+}
+</file>
+
+<file path="src/domain/entities/Product.ts">
+import { z } from "zod";
+
+export const ProductSchema = z.object({
+  productId: z.string().uuid().optional(),
+  companyId: z.string().uuid(),
+  categoryId: z.string().uuid().nullable().optional(),
+  productCode: z.string().min(1).max(100),
+  productName: z.string().min(1).max(255),
+  productDescription: z.string().nullable().optional(),
+  unitOfMeasure: z.string().default("each"),
+  purchasePrice: z.number().min(0).default(0),
+  sellingPrice: z.number().min(0).default(0),
+  costPrice: z.number().min(0).default(0),
+  reorderPoint: z.number().int().min(0).default(0),
+  reorderQuantity: z.number().int().min(0).default(0),
+  barcode: z.string().nullable().optional(),
+  sku: z.string().nullable().optional(),
+  weight: z.number().nullable().optional(),
+  weightUnit: z.string().nullable().optional(),
+  dimensions: z.string().nullable().optional(),
+  isTaxable: z.boolean().default(true),
+  taxRate: z.number().min(0).default(0),
+  isActive: z.boolean().default(true),
+  imageUrl: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  createdAt: z.string().datetime().optional(),
+  updatedAt: z.string().datetime().optional(),
+  deletedAt: z.string().datetime().nullable().optional(),
+});
+
+export type ProductType = z.infer<typeof ProductSchema>;
+
+export class Product {
+  public readonly productId?: string;
+  public readonly companyId: string;
+  public readonly categoryId: string | null;
+  public readonly productCode: string;
+  public readonly productName: string;
+  public readonly productDescription: string | null;
+  public readonly unitOfMeasure: string;
+  public readonly purchasePrice: number;
+  public readonly sellingPrice: number;
+  public readonly costPrice: number;
+  public readonly reorderPoint: number;
+  public readonly reorderQuantity: number;
+  public readonly barcode: string | null;
+  public readonly sku: string | null;
+  public readonly weight: number | null;
+  public readonly weightUnit: string | null;
+  public readonly dimensions: string | null;
+  public readonly isTaxable: boolean;
+  public readonly taxRate: number;
+  public readonly isActive: boolean;
+  public readonly imageUrl: string | null;
+  public readonly notes: string | null;
+  public readonly createdAt: string;
+  public readonly updatedAt: string;
+  public readonly deletedAt: string | null;
+
+  constructor(data: ProductType) {
+    const validated = ProductSchema.parse(data);
+    this.productId = validated.productId;
+    this.companyId = validated.companyId;
+    this.categoryId = validated.categoryId ?? null;
+    this.productCode = validated.productCode;
+    this.productName = validated.productName;
+    this.productDescription = validated.productDescription ?? null;
+    this.unitOfMeasure = validated.unitOfMeasure;
+    this.purchasePrice = validated.purchasePrice;
+    this.sellingPrice = validated.sellingPrice;
+    this.costPrice = validated.costPrice;
+    this.reorderPoint = validated.reorderPoint;
+    this.reorderQuantity = validated.reorderQuantity;
+    this.barcode = validated.barcode ?? null;
+    this.sku = validated.sku ?? null;
+    this.weight = validated.weight ?? null;
+    this.weightUnit = validated.weightUnit ?? null;
+    this.dimensions = validated.dimensions ?? null;
+    this.isTaxable = validated.isTaxable;
+    this.taxRate = validated.taxRate;
+    this.isActive = validated.isActive;
+    this.imageUrl = validated.imageUrl ?? null;
+    this.notes = validated.notes ?? null;
+    this.createdAt = validated.createdAt ?? new Date().toISOString();
+    this.updatedAt = validated.updatedAt ?? new Date().toISOString();
+    this.deletedAt = validated.deletedAt ?? null;
+  }
+
+  public toJSON(): Record<string, unknown> {
+    return {
+      productId: this.productId,
+      companyId: this.companyId,
+      categoryId: this.categoryId,
+      productCode: this.productCode,
+      productName: this.productName,
+      productDescription: this.productDescription,
+      unitOfMeasure: this.unitOfMeasure,
+      purchasePrice: this.purchasePrice,
+      sellingPrice: this.sellingPrice,
+      costPrice: this.costPrice,
+      reorderPoint: this.reorderPoint,
+      reorderQuantity: this.reorderQuantity,
+      barcode: this.barcode,
+      sku: this.sku,
+      weight: this.weight,
+      weightUnit: this.weightUnit,
+      dimensions: this.dimensions,
+      isTaxable: this.isTaxable,
+      taxRate: this.taxRate,
+      isActive: this.isActive,
+      imageUrl: this.imageUrl,
+      notes: this.notes,
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+    };
+  }
+}
+</file>
+
+<file path="src/domain/entities/Sale.ts">
+import { z } from "zod";
+
+export const SaleSchema = z.object({
+  salesOrderId: z.string().uuid().optional(),
+  companyId: z.string().uuid(),
+  customerId: z.string().uuid(),
+  orderNumber: z.string().min(1).max(50),
+  orderDate: z.string(),
+  expectedShipDate: z.string().nullable().optional(),
+  actualShipDate: z.string().nullable().optional(),
+  expectedDeliveryDate: z.string().nullable().optional(),
+  actualDeliveryDate: z.string().nullable().optional(),
+  status: z.enum(["draft", "confirmed", "shipped", "invoiced", "paid", "cancelled"]).default("draft"),
+  subtotal: z.number().min(0).default(0),
+  taxAmount: z.number().min(0).default(0),
+  discountAmount: z.number().min(0).default(0),
+  totalAmount: z.number().min(0).default(0),
+  currency: z.string().default("USD"),
+  paymentTerms: z.string().default("net_30"),
+  paymentStatus: z.string().default("pending"),
+  shippingMethod: z.string().nullable().optional(),
+  shippingCost: z.number().min(0).default(0),
+  notes: z.string().nullable().optional(),
+  termsAndConditions: z.string().nullable().optional(),
+  createdBy: z.string().uuid().nullable().optional(),
+  approvedBy: z.string().uuid().nullable().optional(),
+  createdAt: z.string().datetime().optional(),
+  updatedAt: z.string().datetime().optional(),
+  deletedAt: z.string().datetime().nullable().optional(),
+  items: z.array(z.object({
+    productId: z.string().uuid(),
+    quantity: z.number(),
+    unitPrice: z.number(),
+    discountPercent: z.number().default(0),
+    discountAmount: z.number().default(0),
+    taxPercent: z.number().default(0),
+    taxAmount: z.number().default(0),
+    totalPrice: z.number(),
+    notes: z.string().nullable().optional(),
+  })).optional(),
+});
+
+export type SaleType = z.infer<typeof SaleSchema>;
+
+export class Sale {
+  public readonly salesOrderId?: string;
+  public readonly companyId: string;
+  public readonly customerId: string;
+  public readonly orderNumber: string;
+  public readonly orderDate: string;
+  public readonly expectedShipDate: string | null;
+  public readonly actualShipDate: string | null;
+  public readonly expectedDeliveryDate: string | null;
+  public readonly actualDeliveryDate: string | null;
+  public readonly status: string;
+  public readonly subtotal: number;
+  public readonly taxAmount: number;
+  public readonly discountAmount: number;
+  public readonly totalAmount: number;
+  public readonly currency: string;
+  public readonly paymentTerms: string;
+  public readonly paymentStatus: string;
+  public readonly shippingMethod: string | null;
+  public readonly shippingCost: number;
+  public readonly notes: string | null;
+  public readonly termsAndConditions: string | null;
+  public readonly createdBy: string | null;
+  public readonly approvedBy: string | null;
+  public readonly createdAt: string;
+  public readonly updatedAt: string;
+  public readonly deletedAt: string | null;
+  public readonly items?: Array<{
+    productId: string;
+    quantity: number;
+    unitPrice: number;
+    discountPercent: number;
+    discountAmount: number;
+    taxPercent: number;
+    taxAmount: number;
+    totalPrice: number;
+    notes: string | null;
+  }>;
+
+  constructor(data: SaleType) {
+    const validated = SaleSchema.parse(data);
+    this.salesOrderId = validated.salesOrderId;
+    this.companyId = validated.companyId;
+    this.customerId = validated.customerId;
+    this.orderNumber = validated.orderNumber;
+    this.orderDate = validated.orderDate;
+    this.expectedShipDate = validated.expectedShipDate ?? null;
+    this.actualShipDate = validated.actualShipDate ?? null;
+    this.expectedDeliveryDate = validated.expectedDeliveryDate ?? null;
+    this.actualDeliveryDate = validated.actualDeliveryDate ?? null;
+    this.status = validated.status;
+    this.subtotal = validated.subtotal;
+    this.taxAmount = validated.taxAmount;
+    this.discountAmount = validated.discountAmount;
+    this.totalAmount = validated.totalAmount;
+    this.currency = validated.currency;
+    this.paymentTerms = validated.paymentTerms;
+    this.paymentStatus = validated.paymentStatus;
+    this.shippingMethod = validated.shippingMethod ?? null;
+    this.shippingCost = validated.shippingCost;
+    this.notes = validated.notes ?? null;
+    this.termsAndConditions = validated.termsAndConditions ?? null;
+    this.createdBy = validated.createdBy ?? null;
+    this.approvedBy = validated.approvedBy ?? null;
+    this.createdAt = validated.createdAt ?? new Date().toISOString();
+    this.updatedAt = validated.updatedAt ?? new Date().toISOString();
+    this.deletedAt = validated.deletedAt ?? null;
+    this.items = validated.items;
+  }
+
+  public toJSON(): Record<string, unknown> {
+    return {
+      salesOrderId: this.salesOrderId,
+      companyId: this.companyId,
+      customerId: this.customerId,
+      orderNumber: this.orderNumber,
+      orderDate: this.orderDate,
+      expectedShipDate: this.expectedShipDate,
+      actualShipDate: this.actualShipDate,
+      expectedDeliveryDate: this.expectedDeliveryDate,
+      actualDeliveryDate: this.actualDeliveryDate,
+      status: this.status,
+      subtotal: this.subtotal,
+      taxAmount: this.taxAmount,
+      discountAmount: this.discountAmount,
+      totalAmount: this.totalAmount,
+      currency: this.currency,
+      paymentTerms: this.paymentTerms,
+      paymentStatus: this.paymentStatus,
+      shippingMethod: this.shippingMethod,
+      shippingCost: this.shippingCost,
+      notes: this.notes,
+      termsAndConditions: this.termsAndConditions,
+      createdBy: this.createdBy,
+      approvedBy: this.approvedBy,
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+      items: this.items,
+    };
+  }
+}
+</file>
+
+<file path="src/domain/entities/Customer.ts">
+import { z } from "zod";
+
+export const CustomerSchema = z.object({
+  customerId: z.string().uuid().optional(),
+  companyId: z.string().uuid(),
+  customerCode: z.string().min(1).max(50),
+  customerType: z.enum(["individual", "company"]).default("individual"),
+  firstName: z.string().nullable().optional(),
+  lastName: z.string().nullable().optional(),
+  companyName: z.string().nullable().optional(),
+  email: z.string().email().max(255),
+  phone: z.string().nullable().optional(),
+  mobile: z.string().nullable().optional(),
+  website: z.string().nullable().optional(),
+  taxId: z.string().nullable().optional(),
+  registrationNumber: z.string().nullable().optional(),
+  billingAddressLine1: z.string().nullable().optional(),
+  billingAddressLine2: z.string().nullable().optional(),
+  billingCity: z.string().nullable().optional(),
+  billingState: z.string().nullable().optional(),
+  billingPostalCode: z.string().nullable().optional(),
+  billingCountry: z.string().nullable().optional(),
+  shippingAddressLine1: z.string().nullable().optional(),
+  shippingAddressLine2: z.string().nullable().optional(),
+  shippingCity: z.string().nullable().optional(),
+  shippingState: z.string().nullable().optional(),
+  shippingPostalCode: z.string().nullable().optional(),
+  shippingCountry: z.string().nullable().optional(),
+  creditLimit: z.number().min(0).default(0),
+  paymentTerms: z.string().default("net_30"),
+  currency: z.string().default("USD"),
+  notes: z.string().nullable().optional(),
+  status: z.enum(["active", "inactive", "suspended"]).default("active"),
+  createdAt: z.string().datetime().optional(),
+  updatedAt: z.string().datetime().optional(),
+  deletedAt: z.string().datetime().nullable().optional(),
+});
+
+export type CustomerType = z.infer<typeof CustomerSchema>;
+
+export class Customer {
+  public readonly customerId?: string;
+  public readonly companyId: string;
+  public readonly customerCode: string;
+  public readonly customerType: string;
+  public readonly firstName: string | null;
+  public readonly lastName: string | null;
+  public readonly companyName: string | null;
+  public readonly email: string;
+  public readonly phone: string | null;
+  public readonly mobile: string | null;
+  public readonly website: string | null;
+  public readonly taxId: string | null;
+  public readonly registrationNumber: string | null;
+  public readonly billingAddressLine1: string | null;
+  public readonly billingAddressLine2: string | null;
+  public readonly billingCity: string | null;
+  public readonly billingState: string | null;
+  public readonly billingPostalCode: string | null;
+  public readonly billingCountry: string | null;
+  public readonly shippingAddressLine1: string | null;
+  public readonly shippingAddressLine2: string | null;
+  public readonly shippingCity: string | null;
+  public readonly shippingState: string | null;
+  public readonly shippingPostalCode: string | null;
+  public readonly shippingCountry: string | null;
+  public readonly creditLimit: number;
+  public readonly paymentTerms: string;
+  public readonly currency: string;
+  public readonly notes: string | null;
+  public readonly status: string;
+  public readonly createdAt: string;
+  public readonly updatedAt: string;
+  public readonly deletedAt: string | null;
+
+  constructor(data: CustomerType) {
+    const validated = CustomerSchema.parse(data);
+    this.customerId = validated.customerId;
+    this.companyId = validated.companyId;
+    this.customerCode = validated.customerCode;
+    this.customerType = validated.customerType;
+    this.firstName = validated.firstName ?? null;
+    this.lastName = validated.lastName ?? null;
+    this.companyName = validated.companyName ?? null;
+    this.email = validated.email;
+    this.phone = validated.phone ?? null;
+    this.mobile = validated.mobile ?? null;
+    this.website = validated.website ?? null;
+    this.taxId = validated.taxId ?? null;
+    this.registrationNumber = validated.registrationNumber ?? null;
+    this.billingAddressLine1 = validated.billingAddressLine1 ?? null;
+    this.billingAddressLine2 = validated.billingAddressLine2 ?? null;
+    this.billingCity = validated.billingCity ?? null;
+    this.billingState = validated.billingState ?? null;
+    this.billingPostalCode = validated.billingPostalCode ?? null;
+    this.billingCountry = validated.billingCountry ?? null;
+    this.shippingAddressLine1 = validated.shippingAddressLine1 ?? null;
+    this.shippingAddressLine2 = validated.shippingAddressLine2 ?? null;
+    this.shippingCity = validated.shippingCity ?? null;
+    this.shippingState = validated.shippingState ?? null;
+    this.shippingPostalCode = validated.shippingPostalCode ?? null;
+    this.shippingCountry = validated.shippingCountry ?? null;
+    this.creditLimit = validated.creditLimit;
+    this.paymentTerms = validated.paymentTerms;
+    this.currency = validated.currency;
+    this.notes = validated.notes ?? null;
+    this.status = validated.status;
+    this.createdAt = validated.createdAt ?? new Date().toISOString();
+    this.updatedAt = validated.updatedAt ?? new Date().toISOString();
+    this.deletedAt = validated.deletedAt ?? null;
+  }
+
+  public toJSON(): Record<string, unknown> {
+    return {
+      customerId: this.customerId,
+      companyId: this.companyId,
+      customerCode: this.customerCode,
+      customerType: this.customerType,
+      firstName: this.firstName,
+      lastName: this.lastName,
+      companyName: this.companyName,
+      email: this.email,
+      phone: this.phone,
+      mobile: this.mobile,
+      website: this.website,
+      taxId: this.taxId,
+      registrationNumber: this.registrationNumber,
+      billingAddressLine1: this.billingAddressLine1,
+      billingAddressLine2: this.billingAddressLine2,
+      billingCity: this.billingCity,
+      billingState: this.billingState,
+      billingPostalCode: this.billingPostalCode,
+      billingCountry: this.billingCountry,
+      shippingAddressLine1: this.shippingAddressLine1,
+      shippingAddressLine2: this.shippingAddressLine2,
+      shippingCity: this.shippingCity,
+      shippingState: this.shippingState,
+      shippingPostalCode: this.shippingPostalCode,
+      shippingCountry: this.shippingCountry,
+      creditLimit: this.creditLimit,
+      paymentTerms: this.paymentTerms,
+      currency: this.currency,
+      notes: this.notes,
+      status: this.status,
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+    };
+  }
+}
+</file>
+
+<file path="src/domain/entities/Employee.ts">
+import { z } from "zod";
+
+export const EmployeeSchema = z.object({
+  employeeId: z.string().uuid().optional(),
+  companyId: z.string().uuid(),
+  departmentId: z.string().uuid().nullable().optional(),
+  employeeCode: z.string().min(1).max(50),
+  firstName: z.string().min(1).max(100),
+  lastName: z.string().min(1).max(100),
+  email: z.string().email().max(255),
+  phone: z.string().nullable().optional(),
+  dateOfBirth: z.string().nullable().optional(),
+  gender: z.string().nullable().optional(),
+  maritalStatus: z.string().nullable().optional(),
+  nationality: z.string().nullable().optional(),
+  addressLine1: z.string().nullable().optional(),
+  addressLine2: z.string().nullable().optional(),
+  city: z.string().nullable().optional(),
+  state: z.string().nullable().optional(),
+  postalCode: z.string().nullable().optional(),
+  country: z.string().nullable().optional(),
+  hireDate: z.string(),
+  terminationDate: z.string().nullable().optional(),
+  employmentStatus: z.string().default("active"),
+  employmentType: z.string().default("full_time"),
+  jobTitle: z.string().nullable().optional(),
+  reportToEmployeeId: z.string().uuid().nullable().optional(),
+  bankAccountNumber: z.string().nullable().optional(),
+  bankName: z.string().nullable().optional(),
+  taxIdentificationNumber: z.string().nullable().optional(),
+  socialSecurityNumber: z.string().nullable().optional(),
+  emergencyContactName: z.string().nullable().optional(),
+  emergencyContactPhone: z.string().nullable().optional(),
+  emergencyContactRelationship: z.string().nullable().optional(),
+  profileImageUrl: z.string().nullable().optional(),
+  status: z.string().default("active"),
+  createdAt: z.string().datetime().optional(),
+  updatedAt: z.string().datetime().optional(),
+  deletedAt: z.string().datetime().nullable().optional(),
+});
+
+export type EmployeeType = z.infer<typeof EmployeeSchema>;
+
+export class Employee {
+  public readonly employeeId?: string;
+  public readonly companyId: string;
+  public readonly departmentId: string | null;
+  public readonly employeeCode: string;
+  public readonly firstName: string;
+  public readonly lastName: string;
+  public readonly email: string;
+  public readonly phone: string | null;
+  public readonly dateOfBirth: string | null;
+  public readonly gender: string | null;
+  public readonly maritalStatus: string | null;
+  public readonly nationality: string | null;
+  public readonly addressLine1: string | null;
+  public readonly addressLine2: string | null;
+  public readonly city: string | null;
+  public readonly state: string | null;
+  public readonly postalCode: string | null;
+  public readonly country: string | null;
+  public readonly hireDate: string;
+  public readonly terminationDate: string | null;
+  public readonly employmentStatus: string;
+  public readonly employmentType: string;
+  public readonly jobTitle: string | null;
+  public readonly reportToEmployeeId: string | null;
+  public readonly bankAccountNumber: string | null;
+  public readonly bankName: string | null;
+  public readonly taxIdentificationNumber: string | null;
+  public readonly socialSecurityNumber: string | null;
+  public readonly emergencyContactName: string | null;
+  public readonly emergencyContactPhone: string | null;
+  public readonly emergencyContactRelationship: string | null;
+  public readonly profileImageUrl: string | null;
+  public readonly status: string;
+  public readonly createdAt: string;
+  public readonly updatedAt: string;
+  public readonly deletedAt: string | null;
+
+  constructor(data: EmployeeType) {
+    const validated = EmployeeSchema.parse(data);
+    this.employeeId = validated.employeeId;
+    this.companyId = validated.companyId;
+    this.departmentId = validated.departmentId ?? null;
+    this.employeeCode = validated.employeeCode;
+    this.firstName = validated.firstName;
+    this.lastName = validated.lastName;
+    this.email = validated.email;
+    this.phone = validated.phone ?? null;
+    this.dateOfBirth = validated.dateOfBirth ?? null;
+    this.gender = validated.gender ?? null;
+    this.maritalStatus = validated.maritalStatus ?? null;
+    this.nationality = validated.nationality ?? null;
+    this.addressLine1 = validated.addressLine1 ?? null;
+    this.addressLine2 = validated.addressLine2 ?? null;
+    this.city = validated.city ?? null;
+    this.state = validated.state ?? null;
+    this.postalCode = validated.postalCode ?? null;
+    this.country = validated.country ?? null;
+    this.hireDate = validated.hireDate;
+    this.terminationDate = validated.terminationDate ?? null;
+    this.employmentStatus = validated.employmentStatus;
+    this.employmentType = validated.employmentType;
+    this.jobTitle = validated.jobTitle ?? null;
+    this.reportToEmployeeId = validated.reportToEmployeeId ?? null;
+    this.bankAccountNumber = validated.bankAccountNumber ?? null;
+    this.bankName = validated.bankName ?? null;
+    this.taxIdentificationNumber = validated.taxIdentificationNumber ?? null;
+    this.socialSecurityNumber = validated.socialSecurityNumber ?? null;
+    this.emergencyContactName = validated.emergencyContactName ?? null;
+    this.emergencyContactPhone = validated.emergencyContactPhone ?? null;
+    this.emergencyContactRelationship = validated.emergencyContactRelationship ?? null;
+    this.profileImageUrl = validated.profileImageUrl ?? null;
+    this.status = validated.status;
+    this.createdAt = validated.createdAt ?? new Date().toISOString();
+    this.updatedAt = validated.updatedAt ?? new Date().toISOString();
+    this.deletedAt = validated.deletedAt ?? null;
+  }
+
+  public toJSON(): Record<string, unknown> {
+    return {
+      employeeId: this.employeeId,
+      companyId: this.companyId,
+      departmentId: this.departmentId,
+      employeeCode: this.employeeCode,
+      firstName: this.firstName,
+      lastName: this.lastName,
+      email: this.email,
+      phone: this.phone,
+      dateOfBirth: this.dateOfBirth,
+      gender: this.gender,
+      maritalStatus: this.maritalStatus,
+      nationality: this.nationality,
+      addressLine1: this.addressLine1,
+      addressLine2: this.addressLine2,
+      city: this.city,
+      state: this.state,
+      postalCode: this.postalCode,
+      country: this.country,
+      hireDate: this.hireDate,
+      terminationDate: this.terminationDate,
+      employmentStatus: this.employmentStatus,
+      employmentType: this.employmentType,
+      jobTitle: this.jobTitle,
+      reportToEmployeeId: this.reportToEmployeeId,
+      bankAccountNumber: this.bankAccountNumber,
+      bankName: this.bankName,
+      taxIdentificationNumber: this.taxIdentificationNumber,
+      socialSecurityNumber: this.socialSecurityNumber,
+      emergencyContactName: this.emergencyContactName,
+      emergencyContactPhone: this.emergencyContactPhone,
+      emergencyContactRelationship: this.emergencyContactRelationship,
+      profileImageUrl: this.profileImageUrl,
+      status: this.status,
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+    };
+  }
+}
+</file>
+
+<file path="src/domain/entities/Transaction.ts">
+import { z } from "zod";
+
+export const TransactionSchema = z.object({
+  journalEntryId: z.string().uuid().optional(),
+  companyId: z.string().uuid(),
+  entryNumber: z.string().min(1).max(50),
+  entryDate: z.string(),
+  reference: z.string().nullable().optional(),
+  description: z.string().min(1),
+  status: z.enum(["draft", "posted", "cancelled"]).default("draft"),
+  createdBy: z.string().uuid().nullable().optional(),
+  postedBy: z.string().uuid().nullable().optional(),
+  postedAt: z.string().datetime().nullable().optional(),
+  createdAt: z.string().datetime().optional(),
+  updatedAt: z.string().datetime().optional(),
+  deletedAt: z.string().datetime().nullable().optional(),
+  lines: z.array(z.object({
+    accountId: z.string().uuid(),
+    debitAmount: z.number().min(0).default(0),
+    creditAmount: z.number().min(0).default(0),
+    description: z.string().nullable().optional(),
+  })).min(2),
+});
+
+export type TransactionType = z.infer<typeof TransactionSchema>;
+
+export class Transaction {
+  public readonly journalEntryId?: string;
+  public readonly companyId: string;
+  public readonly entryNumber: string;
+  public readonly entryDate: string;
+  public readonly reference: string | null;
+  public readonly description: string;
+  public readonly status: string;
+  public readonly createdBy: string | null;
+  public readonly postedBy: string | null;
+  public readonly postedAt: string | null;
+  public readonly createdAt: string;
+  public readonly updatedAt: string;
+  public readonly deletedAt: string | null;
+  public readonly lines: Array<{
+    accountId: string;
+    debitAmount: number;
+    creditAmount: number;
+    description: string | null;
+  }>;
+
+  constructor(data: TransactionType) {
+    const validated = TransactionSchema.parse(data);
+    this.journalEntryId = validated.journalEntryId;
+    this.companyId = validated.companyId;
+    this.entryNumber = validated.entryNumber;
+    this.entryDate = validated.entryDate;
+    this.reference = validated.reference ?? null;
+    this.description = validated.description;
+    this.status = validated.status;
+    this.createdBy = validated.createdBy ?? null;
+    this.postedBy = validated.postedBy ?? null;
+    this.postedAt = validated.postedAt ?? null;
+    this.createdAt = validated.createdAt ?? new Date().toISOString();
+    this.updatedAt = validated.updatedAt ?? new Date().toISOString();
+    this.deletedAt = validated.deletedAt ?? null;
+    this.lines = validated.lines;
+  }
+
+  public validateDoubleEntry(): boolean {
+    const totalDebits = this.lines.reduce((sum, line) => sum + line.debitAmount, 0);
+    const totalCredits = this.lines.reduce((sum, line) => sum + line.creditAmount, 0);
+    return Math.abs(totalDebits - totalCredits) < 0.01;
+  }
+
+  public toJSON(): Record<string, unknown> {
+    return {
+      journalEntryId: this.journalEntryId,
+      companyId: this.companyId,
+      entryNumber: this.entryNumber,
+      entryDate: this.entryDate,
+      reference: this.reference,
+      description: this.description,
+      status: this.status,
+      createdBy: this.createdBy,
+      postedBy: this.postedBy,
+      postedAt: this.postedAt,
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+      lines: this.lines,
+      isBalanced: this.validateDoubleEntry(),
+    };
+  }
+}
+</file>
+
+<file path="src/domain/repositories/UserRepository.ts">
+import { query } from "../../config/database.js";
+import { User, UserSchema } from "../entities/User.js";
+import { v4 as uuidv4 } from "uuid";
+import { z } from "zod";
+
+export class UserRepository {
+  public async findAll(companyId: string): Promise<User[]> {
+    const result = await query(
+      `SELECT u.*, r.role_name 
+       FROM users u 
+       LEFT JOIN roles r ON u.role_id = r.role_id 
+       WHERE u.company_id = $1 AND u.deleted_at IS NULL 
+       ORDER BY u.created_at DESC`,
+      [companyId]
+    );
+    return result.rows.map((row) => new User(this.mapRowToUser(row)));
+  }
+
+  public async findById(userId: string): Promise<User | null> {
+    const result = await query(
+      `SELECT u.*, r.role_name 
+       FROM users u 
+       LEFT JOIN roles r ON u.role_id = r.role_id 
+       WHERE u.user_id = $1 AND u.deleted_at IS NULL`,
+      [userId]
+    );
+    if (result.rows.length === 0) return null;
+    return new User(this.mapRowToUser(result.rows[0]));
+  }
+
+  public async findByEmail(email: string): Promise<User | null> {
+    const result = await query(
+      `SELECT u.*, r.role_name 
+       FROM users u 
+       LEFT JOIN roles r ON u.role_id = r.role_id 
+       WHERE u.email = $1 AND u.deleted_at IS NULL`,
+      [email]
+    );
+    if (result.rows.length === 0) return null;
+    return new User(this.mapRowToUser(result.rows[0]));
+  }
+
+  public async findByUsername(username: string): Promise<User | null> {
+    const result = await query(
+      `SELECT u.*, r.role_name 
+       FROM users u 
+       LEFT JOIN roles r ON u.role_id = r.role_id 
+       WHERE u.username = $1 AND u.deleted_at IS NULL`,
+      [username]
+    );
+    if (result.rows.length === 0) return null;
+    return new User(this.mapRowToUser(result.rows[0]));
+  }
+
+  public async create(userData: Omit<User, 'toJSON'>): Promise<User> {
+    const userId = uuidv4();
+    const now = new Date().toISOString();
+    
+    const result = await query(
+      `INSERT INTO users (user_id, employee_id, company_id, username, email, password_hash, role_id, is_active, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING *`,
+      [
+        userId,
+        userData.employeeId,
+        userData.companyId,
+        userData.username,
+        userData.email,
+        userData.passwordHash,
+        userData.roleId,
+        userData.isActive,
+        now,
+        now,
+      ]
+    );
+    
+    return new User(this.mapRowToUser(result.rows[0]));
+  }
+
+  public async update(userId: string, userData: Partial<User>): Promise<User | null> {
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    let paramIndex = 1;
+
+    if (userData.employeeId !== undefined) {
+      fields.push(`employee_id = $${paramIndex++}`);
+      values.push(userData.employeeId);
+    }
+    if (userData.username !== undefined) {
+      fields.push(`username = $${paramIndex++}`);
+      values.push(userData.username);
+    }
+    if (userData.email !== undefined) {
+      fields.push(`email = $${paramIndex++}`);
+      values.push(userData.email);
+    }
+    if (userData.passwordHash !== undefined) {
+      fields.push(`password_hash = $${paramIndex++}`);
+      values.push(userData.passwordHash);
+    }
+    if (userData.roleId !== undefined) {
+      fields.push(`role_id = $${paramIndex++}`);
+      values.push(userData.roleId);
+    }
+    if (userData.isActive !== undefined) {
+      fields.push(`is_active = $${paramIndex++}`);
+      values.push(userData.isActive);
+    }
+    if (userData.isLocked !== undefined) {
+      fields.push(`is_locked = $${paramIndex++}`);
+      values.push(userData.isLocked);
+    }
+    if (userData.failedLoginAttempts !== undefined) {
+      fields.push(`failed_login_attempts = $${paramIndex++}`);
+      values.push(userData.failedLoginAttempts);
+    }
+    if (userData.lastLoginAt !== undefined) {
+      fields.push(`last_login_at = $${paramIndex++}`);
+      values.push(userData.lastLoginAt);
+    }
+
+    if (fields.length === 0) return this.findById(userId);
+
+    fields.push(`updated_at = $${paramIndex++}`);
+    values.push(new Date().toISOString());
+    values.push(userId);
+
+    const result = await query(
+      `UPDATE users SET ${fields.join(", ")} WHERE user_id = $${paramIndex} AND deleted_at IS NULL RETURNING *`,
+      values
+    );
+
+    if (result.rows.length === 0) return null;
+    return new User(this.mapRowToUser(result.rows[0]));
+  }
+
+  public async softDelete(userId: string): Promise<boolean> {
+    const result = await query(
+      `UPDATE users SET deleted_at = $1, updated_at = $1 WHERE user_id = $2 AND deleted_at IS NULL`,
+      [new Date().toISOString(), userId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  public async updateLoginAttempts(userId: string, attempts: number): Promise<void> {
+    await query(
+      `UPDATE users SET failed_login_attempts = $1, is_locked = $2 WHERE user_id = $3`,
+      [attempts, attempts >= 5, userId]
+    );
+  }
+
+  public async updateLastLogin(userId: string): Promise<void> {
+    await query(
+      `UPDATE users SET last_login_at = $1, failed_login_attempts = 0, is_locked = FALSE WHERE user_id = $2`,
+      [new Date().toISOString(), userId]
+    );
+  }
+
+  private mapRowToUser(row: Record<string, unknown>): User {
+    return UserSchema.parse({
+      userId: row.user_id,
+      employeeId: row.employee_id,
+      companyId: row.company_id,
+      username: row.username,
+      email: row.email,
+      passwordHash: row.password_hash,
+      roleId: row.role_id,
+      isActive: row.is_active,
+      isLocked: row.is_locked,
+      failedLoginAttempts: row.failed_login_attempts,
+      lastLoginAt: row.last_login_at,
+      passwordChangedAt: row.password_changed_at,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      deletedAt: row.deleted_at,
+    });
+  }
+}
+
+export const userRepository = new UserRepository();
+</file>
+
+<file path="src/domain/repositories/ProductRepository.ts">
+import { query } from "../../config/database.js";
+import { Product, ProductSchema } from "../entities/Product.js";
+import { v4 as uuidv4 } from "uuid";
+
+export class ProductRepository {
+  public async findAll(companyId: string, options?: { categoryId?: string; isActive?: boolean }): Promise<Product[]> {
+    let sql = `SELECT p.*, c.category_name 
+               FROM products p 
+               LEFT JOIN categories c ON p.category_id = c.category_id 
+               WHERE p.company_id = $1 AND p.deleted_at IS NULL`;
+    const params: unknown[] = [companyId];
+    let paramIndex = 2;
+
+    if (options?.categoryId) {
+      sql += ` AND p.category_id = $${paramIndex++}`;
+      params.push(options.categoryId);
+    }
+    if (options?.isActive !== undefined) {
+      sql += ` AND p.is_active = $${paramIndex++}`;
+      params.push(options.isActive);
+    }
+
+    sql += " ORDER BY p.product_name ASC";
+    const result = await query(sql, params);
+    return result.rows.map((row) => new Product(this.mapRowToProduct(row)));
+  }
+
+  public async findById(productId: string): Promise<Product | null> {
+    const result = await query(
+      `SELECT p.*, c.category_name 
+       FROM products p 
+       LEFT JOIN categories c ON p.category_id = c.category_id 
+       WHERE p.product_id = $1 AND p.deleted_at IS NULL`,
+      [productId]
+    );
+    if (result.rows.length === 0) return null;
+    return new Product(this.mapRowToProduct(result.rows[0]));
+  }
+
+  public async findByCode(productCode: string, companyId: string): Promise<Product | null> {
+    const result = await query(
+      `SELECT p.*, c.category_name 
+       FROM products p 
+       LEFT JOIN categories c ON p.category_id = c.category_id 
+       WHERE p.product_code = $1 AND p.company_id = $2 AND p.deleted_at IS NULL`,
+      [productCode, companyId]
+    );
+    if (result.rows.length === 0) return null;
+    return new Product(this.mapRowToProduct(result.rows[0]));
+  }
+
+  public async findBySku(sku: string, companyId: string): Promise<Product | null> {
+    const result = await query(
+      `SELECT p.*, c.category_name 
+       FROM products p 
+       LEFT JOIN categories c ON p.category_id = c.category_id 
+       WHERE p.sku = $1 AND p.company_id = $2 AND p.deleted_at IS NULL`,
+      [sku, companyId]
+    );
+    if (result.rows.length === 0) return null;
+    return new Product(this.mapRowToProduct(result.rows[0]));
+  }
+
+  public async create(productData: Omit<Product, 'toJSON'>): Promise<Product> {
+    const productId = uuidv4();
+    const now = new Date().toISOString();
+
+    const result = await query(
+      `INSERT INTO products (product_id, company_id, category_id, product_code, product_name, product_description, 
+        unit_of_measure, purchase_price, selling_price, cost_price, reorder_point, reorder_quantity, 
+        barcode, sku, weight, weight_unit, dimensions, is_taxable, tax_rate, is_active, image_url, notes, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+       RETURNING *`,
+      [
+        productId,
+        productData.companyId,
+        productData.categoryId,
+        productData.productCode,
+        productData.productName,
+        productData.productDescription,
+        productData.unitOfMeasure,
+        productData.purchasePrice,
+        productData.sellingPrice,
+        productData.costPrice,
+        productData.reorderPoint,
+        productData.reorderQuantity,
+        productData.barcode,
+        productData.sku,
+        productData.weight,
+        productData.weightUnit,
+        productData.dimensions,
+        productData.isTaxable,
+        productData.taxRate,
+        productData.isActive,
+        productData.imageUrl,
+        productData.notes,
+        now,
+        now,
+      ]
+    );
+
+    return new Product(this.mapRowToProduct(result.rows[0]));
+  }
+
+  public async update(productId: string, productData: Partial<Product>): Promise<Product | null> {
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    let paramIndex = 1;
+
+    const fieldMappings: Record<string, string> = {
+      categoryId: "category_id",
+      productCode: "product_code",
+      productName: "product_name",
+      productDescription: "product_description",
+      unitOfMeasure: "unit_of_measure",
+      purchasePrice: "purchase_price",
+      sellingPrice: "selling_price",
+      costPrice: "cost_price",
+      reorderPoint: "reorder_point",
+      reorderQuantity: "reorder_quantity",
+      barcode: "barcode",
+      sku: "sku",
+      weight: "weight",
+      weightUnit: "weight_unit",
+      dimensions: "dimensions",
+      isTaxable: "is_taxable",
+      taxRate: "tax_rate",
+      isActive: "is_active",
+      imageUrl: "image_url",
+      notes: "notes",
+    };
+
+    for (const [key, dbField] of Object.entries(fieldMappings)) {
+      if ((productData as Record<string, unknown>)[key] !== undefined) {
+        fields.push(`${dbField} = $${paramIndex++}`);
+        values.push((productData as Record<string, unknown>)[key]);
+      }
+    }
+
+    if (fields.length === 0) return this.findById(productId);
+
+    fields.push(`updated_at = $${paramIndex++}`);
+    values.push(new Date().toISOString());
+    values.push(productId);
+
+    const result = await query(
+      `UPDATE products SET ${fields.join(", ")} WHERE product_id = $${paramIndex} AND deleted_at IS NULL RETURNING *`,
+      values
+    );
+
+    if (result.rows.length === 0) return null;
+    return new Product(this.mapRowToProduct(result.rows[0]));
+  }
+
+  public async softDelete(productId: string): Promise<boolean> {
+    const result = await query(
+      `UPDATE products SET deleted_at = $1, updated_at = $1 WHERE product_id = $2 AND deleted_at IS NULL`,
+      [new Date().toISOString(), productId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  public async getStockLevel(productId: string, warehouseId?: string): Promise<number> {
+    let sql = `SELECT COALESCE(SUM(CASE 
+      WHEN movement_type IN ('receipt', 'transfer_in', 'adjustment_up', 'return') THEN quantity 
+      WHEN movement_type IN ('issue', 'transfer_out', 'adjustment_down') THEN -quantity 
+      ELSE 0 END), 0) as stock_level 
+      FROM stock_movements WHERE product_id = $1`;
+    const params: unknown[] = [productId];
+
+    if (warehouseId) {
+      sql += " AND warehouse_id = $2";
+      params.push(warehouseId);
+    }
+
+    const result = await query(sql, params);
+    return parseFloat(result.rows[0]?.stock_level ?? "0");
+  }
+
+  private mapRowToProduct(row: Record<string, unknown>): Product {
+    return ProductSchema.parse({
+      productId: row.product_id,
+      companyId: row.company_id,
+      categoryId: row.category_id,
+      productCode: row.product_code,
+      productName: row.product_name,
+      productDescription: row.product_description,
+      unitOfMeasure: row.unit_of_measure,
+      purchasePrice: parseFloat(row.purchase_price as string),
+      sellingPrice: parseFloat(row.selling_price as string),
+      costPrice: parseFloat(row.cost_price as string),
+      reorderPoint: row.reorder_point,
+      reorderQuantity: row.reorder_quantity,
+      barcode: row.barcode,
+      sku: row.sku,
+      weight: row.weight ? parseFloat(row.weight as string) : null,
+      weightUnit: row.weight_unit,
+      dimensions: row.dimensions,
+      isTaxable: row.is_taxable,
+      taxRate: parseFloat(row.tax_rate as string),
+      isActive: row.is_active,
+      imageUrl: row.image_url,
+      notes: row.notes,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      deletedAt: row.deleted_at,
+    });
+  }
+}
+
+export const productRepository = new ProductRepository();
+</file>
+
+<file path="src/domain/repositories/SaleRepository.ts">
+import { query } from "../../config/database.js";
+import { Sale, SaleSchema } from "../entities/Sale.js";
+import { v4 as uuidv4 } from "uuid";
+
+export class SaleRepository {
+  public async findAll(companyId: string, options?: { status?: string; customerId?: string }): Promise<Sale[]> {
+    let sql = `SELECT so.*, c.first_name || ' ' || c.last_name as customer_name 
+               FROM sales_orders so 
+               JOIN customers c ON so.customer_id = c.customer_id 
+               WHERE so.company_id = $1 AND so.deleted_at IS NULL`;
+    const params: unknown[] = [companyId];
+    let paramIndex = 2;
+
+    if (options?.status) {
+      sql += ` AND so.status = $${paramIndex++}`;
+      params.push(options.status);
+    }
+    if (options?.customerId) {
+      sql += ` AND so.customer_id = $${paramIndex++}`;
+      params.push(options.customerId);
+    }
+
+    sql += " ORDER BY so.created_at DESC";
+    const result = await query(sql, params);
+    return result.rows.map((row) => new Sale(this.mapRowToSale(row)));
+  }
+
+  public async findById(salesOrderId: string): Promise<Sale | null> {
+    const result = await query(
+      `SELECT so.*, c.first_name || ' ' || c.last_name as customer_name 
+       FROM sales_orders so 
+       JOIN customers c ON so.customer_id = c.customer_id 
+       WHERE so.sales_order_id = $1 AND so.deleted_at IS NULL`,
+      [salesOrderId]
+    );
+    if (result.rows.length === 0) return null;
+
+    const itemsResult = await query(
+      `SELECT soi.*, p.product_name, p.product_code 
+       FROM sales_order_items soi 
+       JOIN products p ON soi.product_id = p.product_id 
+       WHERE soi.sales_order_id = $1`,
+      [salesOrderId]
+    );
+
+    const sale = new Sale(this.mapRowToSale(result.rows[0]));
+    (sale as Record<string, unknown>).items = itemsResult.rows.map((item) => ({
+      productId: item.product_id,
+      quantity: parseFloat(item.quantity as string),
+      unitPrice: parseFloat(item.unit_price as string),
+      discountPercent: parseFloat(item.discount_percent as string),
+      discountAmount: parseFloat(item.discount_amount as string),
+      taxPercent: parseFloat(item.tax_percent as string),
+      taxAmount: parseFloat(item.tax_amount as string),
+      totalPrice: parseFloat(item.total_price as string),
+      notes: item.notes,
+    }));
+
+    return sale;
+  }
+
+  public async findByOrderNumber(orderNumber: string, companyId: string): Promise<Sale | null> {
+    const result = await query(
+      `SELECT so.*, c.first_name || ' ' || c.last_name as customer_name 
+       FROM sales_orders so 
+       JOIN customers c ON so.customer_id = c.customer_id 
+       WHERE so.order_number = $1 AND so.company_id = $2 AND so.deleted_at IS NULL`,
+      [orderNumber, companyId]
+    );
+    if (result.rows.length === 0) return null;
+    return new Sale(this.mapRowToSale(result.rows[0]));
+  }
+
+  public async create(saleData: Omit<Sale, 'toJSON'>): Promise<Sale> {
+    const salesOrderId = uuidv4();
+    const now = new Date().toISOString();
+
+    const result = await query(
+      `INSERT INTO sales_orders (sales_order_id, company_id, customer_id, order_number, order_date, 
+        expected_ship_date, actual_ship_date, expected_delivery_date, actual_delivery_date, status, 
+        subtotal, tax_amount, discount_amount, total_amount, currency, payment_terms, payment_status, 
+        shipping_method, shipping_cost, notes, terms_and_conditions, created_by, approved_by, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
+       RETURNING *`,
+      [
+        salesOrderId,
+        saleData.companyId,
+        saleData.customerId,
+        saleData.orderNumber,
+        saleData.orderDate,
+        saleData.expectedShipDate,
+        saleData.actualShipDate,
+        saleData.expectedDeliveryDate,
+        saleData.actualDeliveryDate,
+        saleData.status,
+        saleData.subtotal,
+        saleData.taxAmount,
+        saleData.discountAmount,
+        saleData.totalAmount,
+        saleData.currency,
+        saleData.paymentTerms,
+        saleData.paymentStatus,
+        saleData.shippingMethod,
+        saleData.shippingCost,
+        saleData.notes,
+        saleData.termsAndConditions,
+        saleData.createdBy,
+        saleData.approvedBy,
+        now,
+        now,
+      ]
+    );
+
+    const sale = new Sale(this.mapRowToSale(result.rows[0]));
+
+    if (saleData.items && saleData.items.length > 0) {
+      for (const item of saleData.items) {
+        const itemId = uuidv4();
+        await query(
+          `INSERT INTO sales_order_items (order_item_id, sales_order_id, product_id, quantity, unit_price, 
+            discount_percent, discount_amount, tax_percent, tax_amount, total_price, notes)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            itemId,
+            salesOrderId,
+            item.productId,
+            item.quantity,
+            item.unitPrice,
+            item.discountPercent,
+            item.discountAmount,
+            item.taxPercent,
+            item.taxAmount,
+            item.totalPrice,
+            item.notes,
+          ]
+        );
+      }
+    }
+
+    return sale;
+  }
+
+  public async updateStatus(salesOrderId: string, status: string, userId?: string): Promise<Sale | null> {
+    const now = new Date().toISOString();
+    const updateFields: string[] = [`status = $1`, `updated_at = $2`];
+    const params: unknown[] = [status, now];
+
+    if (status === "shipped") {
+      updateFields.push(`actual_ship_date = CURRENT_DATE`);
+    }
+    if (status === "paid") {
+      updateFields.push(`payment_status = 'paid'`);
+    }
+    if (userId) {
+      updateFields.push(`approved_by = $${params.length + 1}`);
+      params.push(userId);
+    }
+
+    params.push(salesOrderId);
+
+    const result = await query(
+      `UPDATE sales_orders SET ${updateFields.join(", ")} WHERE sales_order_id = $${params.length} AND deleted_at IS NULL RETURNING *`,
+      params
+    );
+
+    if (result.rows.length === 0) return null;
+    return new Sale(this.mapRowToSale(result.rows[0]));
+  }
+
+  public async softDelete(salesOrderId: string): Promise<boolean> {
+    const result = await query(
+      `UPDATE sales_orders SET deleted_at = $1, updated_at = $1 WHERE sales_order_id = $2 AND deleted_at IS NULL`,
+      [new Date().toISOString(), salesOrderId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  public async getSalesSummary(companyId: string, startDate?: string, endDate?: string): Promise<Record<string, unknown>> {
+    let sql = `SELECT COUNT(*) as total_orders, 
+                      COALESCE(SUM(total_amount), 0) as total_revenue,
+                      COALESCE(AVG(total_amount), 0) as average_order_value
+               FROM sales_orders 
+               WHERE company_id = $1 AND deleted_at IS NULL AND status NOT IN ('draft', 'cancelled')`;
+    const params: unknown[] = [companyId];
+    let paramIndex = 2;
+
+    if (startDate) {
+      sql += ` AND order_date >= $${paramIndex++}`;
+      params.push(startDate);
+    }
+    if (endDate) {
+      sql += ` AND order_date <= $${paramIndex++}`;
+      params.push(endDate);
+    }
+
+    const result = await query(sql, params);
+    return result.rows[0] ?? {};
+  }
+
+  private mapRowToSale(row: Record<string, unknown>): Sale {
+    return SaleSchema.parse({
+      salesOrderId: row.sales_order_id,
+      companyId: row.company_id,
+      customerId: row.customer_id,
+      orderNumber: row.order_number,
+      orderDate: row.order_date,
+      expectedShipDate: row.expected_ship_date,
+      actualShipDate: row.actual_ship_date,
+      expectedDeliveryDate: row.expected_delivery_date,
+      actualDeliveryDate: row.actual_delivery_date,
+      status: row.status,
+      subtotal: parseFloat(row.subtotal as string),
+      taxAmount: parseFloat(row.tax_amount as string),
+      discountAmount: parseFloat(row.discount_amount as string),
+      totalAmount: parseFloat(row.total_amount as string),
+      currency: row.currency,
+      paymentTerms: row.payment_terms,
+      paymentStatus: row.payment_status,
+      shippingMethod: row.shipping_method,
+      shippingCost: parseFloat(row.shipping_cost as string),
+      notes: row.notes,
+      termsAndConditions: row.terms_and_conditions,
+      createdBy: row.created_by,
+      approvedBy: row.approved_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      deletedAt: row.deleted_at,
+    });
+  }
+}
+
+export const saleRepository = new SaleRepository();
+</file>
+
+<file path="src/domain/repositories/CustomerRepository.ts">
+import { query } from "../../config/database.js";
+import { Customer, CustomerSchema } from "../entities/Customer.js";
+import { v4 as uuidv4 } from "uuid";
+
+export class CustomerRepository {
+  public async findAll(companyId: string, options?: { status?: string; search?: string }): Promise<Customer[]> {
+    let sql = `SELECT * FROM customers WHERE company_id = $1 AND deleted_at IS NULL`;
+    const params: unknown[] = [companyId];
+    let paramIndex = 2;
+
+    if (options?.status) {
+      sql += ` AND status = $${paramIndex++}`;
+      params.push(options.status);
+    }
+    if (options?.search) {
+      sql += ` AND (first_name ILIKE $${paramIndex} OR last_name ILIKE $${paramIndex} OR company_name ILIKE $${paramIndex} OR email ILIKE $${paramIndex} OR customer_code ILIKE $${paramIndex})`;
+      params.push(`%${options.search}%`);
+      paramIndex++;
+    }
+
+    sql += " ORDER BY created_at DESC";
+    const result = await query(sql, params);
+    return result.rows.map((row) => new Customer(this.mapRowToCustomer(row)));
+  }
+
+  public async findById(customerId: string): Promise<Customer | null> {
+    const result = await query(
+      `SELECT * FROM customers WHERE customer_id = $1 AND deleted_at IS NULL`,
+      [customerId]
+    );
+    if (result.rows.length === 0) return null;
+    return new Customer(this.mapRowToCustomer(result.rows[0]));
+  }
+
+  public async findByEmail(email: string, companyId: string): Promise<Customer | null> {
+    const result = await query(
+      `SELECT * FROM customers WHERE email = $1 AND company_id = $2 AND deleted_at IS NULL`,
+      [email, companyId]
+    );
+    if (result.rows.length === 0) return null;
+    return new Customer(this.mapRowToCustomer(result.rows[0]));
+  }
+
+  public async findByCode(customerCode: string, companyId: string): Promise<Customer | null> {
+    const result = await query(
+      `SELECT * FROM customers WHERE customer_code = $1 AND company_id = $2 AND deleted_at IS NULL`,
+      [customerCode, companyId]
+    );
+    if (result.rows.length === 0) return null;
+    return new Customer(this.mapRowToCustomer(result.rows[0]));
+  }
+
+  public async create(customerData: Omit<Customer, 'toJSON'>): Promise<Customer> {
+    const customerId = uuidv4();
+    const now = new Date().toISOString();
+
+    const result = await query(
+      `INSERT INTO customers (customer_id, company_id, customer_code, customer_type, first_name, last_name, 
+        company_name, email, phone, mobile, website, tax_id, registration_number, 
+        billing_address_line1, billing_address_line2, billing_city, billing_state, billing_postal_code, billing_country,
+        shipping_address_line1, shipping_address_line2, shipping_city, shipping_state, shipping_postal_code, shipping_country,
+        credit_limit, payment_terms, currency, notes, status, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)
+       RETURNING *`,
+      [
+        customerId,
+        customerData.companyId,
+        customerData.customerCode,
+        customerData.customerType,
+        customerData.firstName,
+        customerData.lastName,
+        customerData.companyName,
+        customerData.email,
+        customerData.phone,
+        customerData.mobile,
+        customerData.website,
+        customerData.taxId,
+        customerData.registrationNumber,
+        customerData.billingAddressLine1,
+        customerData.billingAddressLine2,
+        customerData.billingCity,
+        customerData.billingState,
+        customerData.billingPostalCode,
+        customerData.billingCountry,
+        customerData.shippingAddressLine1,
+        customerData.shippingAddressLine2,
+        customerData.shippingCity,
+        customerData.shippingState,
+        customerData.shippingPostalCode,
+        customerData.shippingCountry,
+        customerData.creditLimit,
+        customerData.paymentTerms,
+        customerData.currency,
+        customerData.notes,
+        customerData.status,
+        now,
+        now,
+      ]
+    );
+
+    return new Customer(this.mapRowToCustomer(result.rows[0]));
+  }
+
+  public async update(customerId: string, customerData: Partial<Customer>): Promise<Customer | null> {
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    let paramIndex = 1;
+
+    const fieldMappings: Record<string, string> = {
+      customerCode: "customer_code",
+      customerType: "customer_type",
+      firstName: "first_name",
+      lastName: "last_name",
+      companyName: "company_name",
+      email: "email",
+      phone: "phone",
+      mobile: "mobile",
+      website: "website",
+      taxId: "tax_id",
+      registrationNumber: "registration_number",
+      billingAddressLine1: "billing_address_line1",
+      billingAddressLine2: "billing_address_line2",
+      billingCity: "billing_city",
+      billingState: "billing_state",
+      billingPostalCode: "billing_postal_code",
+      billingCountry: "billing_country",
+      shippingAddressLine1: "shipping_address_line1",
+      shippingAddressLine2: "shipping_address_line2",
+      shippingCity: "shipping_city",
+      shippingState: "shipping_state",
+      shippingPostalCode: "shipping_postal_code",
+      shippingCountry: "shipping_country",
+      creditLimit: "credit_limit",
+      paymentTerms: "payment_terms",
+      currency: "currency",
+      notes: "notes",
+      status: "status",
+    };
+
+    for (const [key, dbField] of Object.entries(fieldMappings)) {
+      if ((customerData as Record<string, unknown>)[key] !== undefined) {
+        fields.push(`${dbField} = $${paramIndex++}`);
+        values.push((customerData as Record<string, unknown>)[key]);
+      }
+    }
+
+    if (fields.length === 0) return this.findById(customerId);
+
+    fields.push(`updated_at = $${paramIndex++}`);
+    values.push(new Date().toISOString());
+    values.push(customerId);
+
+    const result = await query(
+      `UPDATE customers SET ${fields.join(", ")} WHERE customer_id = $${paramIndex} AND deleted_at IS NULL RETURNING *`,
+      values
+    );
+
+    if (result.rows.length === 0) return null;
+    return new Customer(this.mapRowToCustomer(result.rows[0]));
+  }
+
+  public async softDelete(customerId: string): Promise<boolean> {
+    const result = await query(
+      `UPDATE customers SET deleted_at = $1, updated_at = $1 WHERE customer_id = $2 AND deleted_at IS NULL`,
+      [new Date().toISOString(), customerId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  private mapRowToCustomer(row: Record<string, unknown>): Customer {
+    return CustomerSchema.parse({
+      customerId: row.customer_id,
+      companyId: row.company_id,
+      customerCode: row.customer_code,
+      customerType: row.customer_type,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      companyName: row.company_name,
+      email: row.email,
+      phone: row.phone,
+      mobile: row.mobile,
+      website: row.website,
+      taxId: row.tax_id,
+      registrationNumber: row.registration_number,
+      billingAddressLine1: row.billing_address_line1,
+      billingAddressLine2: row.billing_address_line2,
+      billingCity: row.billing_city,
+      billingState: row.billing_state,
+      billingPostalCode: row.billing_postal_code,
+      billingCountry: row.billing_country,
+      shippingAddressLine1: row.shipping_address_line1,
+      shippingAddressLine2: row.shipping_address_line2,
+      shippingCity: row.shipping_city,
+      shippingState: row.shipping_state,
+      shippingPostalCode: row.shipping_postal_code,
+      shippingCountry: row.shipping_country,
+      creditLimit: parseFloat(row.credit_limit as string),
+      paymentTerms: row.payment_terms,
+      currency: row.currency,
+      notes: row.notes,
+      status: row.status,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      deletedAt: row.deleted_at,
+    });
+  }
+}
+
+export const customerRepository = new CustomerRepository();
+</file>
+
+<file path="src/domain/repositories/EmployeeRepository.ts">
+import { query } from "../../config/database.js";
+import { Employee, EmployeeSchema } from "../entities/Employee.js";
+import { v4 as uuidv4 } from "uuid";
+
+export class EmployeeRepository {
+  public async findAll(companyId: string, options?: { departmentId?: string; employmentStatus?: string }): Promise<Employee[]> {
+    let sql = `SELECT e.*, d.department_name 
+               FROM employees e 
+               LEFT JOIN departments d ON e.department_id = d.department_id 
+               WHERE e.company_id = $1 AND e.deleted_at IS NULL`;
+    const params: unknown[] = [companyId];
+    let paramIndex = 2;
+
+    if (options?.departmentId) {
+      sql += ` AND e.department_id = $${paramIndex++}`;
+      params.push(options.departmentId);
+    }
+    if (options?.employmentStatus) {
+      sql += ` AND e.employment_status = $${paramIndex++}`;
+      params.push(options.employmentStatus);
+    }
+
+    sql += " ORDER BY e.first_name ASC, e.last_name ASC";
+    const result = await query(sql, params);
+    return result.rows.map((row) => new Employee(this.mapRowToEmployee(row)));
+  }
+
+  public async findById(employeeId: string): Promise<Employee | null> {
+    const result = await query(
+      `SELECT e.*, d.department_name 
+       FROM employees e 
+       LEFT JOIN departments d ON e.department_id = d.department_id 
+       WHERE e.employee_id = $1 AND e.deleted_at IS NULL`,
+      [employeeId]
+    );
+    if (result.rows.length === 0) return null;
+    return new Employee(this.mapRowToEmployee(result.rows[0]));
+  }
+
+  public async findByEmail(email: string, companyId: string): Promise<Employee | null> {
+    const result = await query(
+      `SELECT e.*, d.department_name 
+       FROM employees e 
+       LEFT JOIN departments d ON e.department_id = d.department_id 
+       WHERE e.email = $1 AND e.company_id = $2 AND e.deleted_at IS NULL`,
+      [email, companyId]
+    );
+    if (result.rows.length === 0) return null;
+    return new Employee(this.mapRowToEmployee(result.rows[0]));
+  }
+
+  public async findByCode(employeeCode: string, companyId: string): Promise<Employee | null> {
+    const result = await query(
+      `SELECT e.*, d.department_name 
+       FROM employees e 
+       LEFT JOIN departments d ON e.department_id = d.department_id 
+       WHERE e.employee_code = $1 AND e.company_id = $2 AND e.deleted_at IS NULL`,
+      [employeeCode, companyId]
+    );
+    if (result.rows.length === 0) return null;
+    return new Employee(this.mapRowToEmployee(result.rows[0]));
+  }
+
+  public async create(employeeData: Omit<Employee, 'toJSON'>): Promise<Employee> {
+    const employeeId = uuidv4();
+    const now = new Date().toISOString();
+
+    const result = await query(
+      `INSERT INTO employees (employee_id, company_id, department_id, employee_code, first_name, last_name, email, phone,
+        date_of_birth, gender, marital_status, nationality, address_line1, address_line2, city, state, postal_code, country,
+        hire_date, termination_date, employment_status, employment_type, job_title, report_to_employee_id,
+        bank_account_number, bank_name, tax_identification_number, social_security_number,
+        emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, profile_image_url, status, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)
+       RETURNING *`,
+      [
+        employeeId,
+        employeeData.companyId,
+        employeeData.departmentId,
+        employeeData.employeeCode,
+        employeeData.firstName,
+        employeeData.lastName,
+        employeeData.email,
+        employeeData.phone,
+        employeeData.dateOfBirth,
+        employeeData.gender,
+        employeeData.maritalStatus,
+        employeeData.nationality,
+        employeeData.addressLine1,
+        employeeData.addressLine2,
+        employeeData.city,
+        employeeData.state,
+        employeeData.postalCode,
+        employeeData.country,
+        employeeData.hireDate,
+        employeeData.terminationDate,
+        employeeData.employmentStatus,
+        employeeData.employmentType,
+        employeeData.jobTitle,
+        employeeData.reportToEmployeeId,
+        employeeData.bankAccountNumber,
+        employeeData.bankName,
+        employeeData.taxIdentificationNumber,
+        employeeData.socialSecurityNumber,
+        employeeData.emergencyContactName,
+        employeeData.emergencyContactPhone,
+        employeeData.emergencyContactRelationship,
+        employeeData.profileImageUrl,
+        employeeData.status,
+        now,
+        now,
+      ]
+    );
+
+    return new Employee(this.mapRowToEmployee(result.rows[0]));
+  }
+
+  public async update(employeeId: string, employeeData: Partial<Employee>): Promise<Employee | null> {
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    let paramIndex = 1;
+
+    const fieldMappings: Record<string, string> = {
+      departmentId: "department_id",
+      employeeCode: "employee_code",
+      firstName: "first_name",
+      lastName: "last_name",
+      email: "email",
+      phone: "phone",
+      dateOfBirth: "date_of_birth",
+      gender: "gender",
+      maritalStatus: "marital_status",
+      nationality: "nationality",
+      addressLine1: "address_line1",
+      addressLine2: "address_line2",
+      city: "city",
+      state: "state",
+      postalCode: "postal_code",
+      country: "country",
+      hireDate: "hire_date",
+      terminationDate: "termination_date",
+      employmentStatus: "employment_status",
+      employmentType: "employment_type",
+      jobTitle: "job_title",
+      reportToEmployeeId: "report_to_employee_id",
+      bankAccountNumber: "bank_account_number",
+      bankName: "bank_name",
+      taxIdentificationNumber: "tax_identification_number",
+      socialSecurityNumber: "social_security_number",
+      emergencyContactName: "emergency_contact_name",
+      emergencyContactPhone: "emergency_contact_phone",
+      emergencyContactRelationship: "emergency_contact_relationship",
+      profileImageUrl: "profile_image_url",
+      status: "status",
+    };
+
+    for (const [key, dbField] of Object.entries(fieldMappings)) {
+      if ((employeeData as Record<string, unknown>)[key] !== undefined) {
+        fields.push(`${dbField} = $${paramIndex++}`);
+        values.push((employeeData as Record<string, unknown>)[key]);
+      }
+    }
+
+    if (fields.length === 0) return this.findById(employeeId);
+
+    fields.push(`updated_at = $${paramIndex++}`);
+    values.push(new Date().toISOString());
+    values.push(employeeId);
+
+    const result = await query(
+      `UPDATE employees SET ${fields.join(", ")} WHERE employee_id = $${paramIndex} AND deleted_at IS NULL RETURNING *`,
+      values
+    );
+
+    if (result.rows.length === 0) return null;
+    return new Employee(this.mapRowToEmployee(result.rows[0]));
+  }
+
+  public async softDelete(employeeId: string): Promise<boolean> {
+    const result = await query(
+      `UPDATE employees SET deleted_at = $1, updated_at = $1 WHERE employee_id = $2 AND deleted_at IS NULL`,
+      [new Date().toISOString(), employeeId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  private mapRowToEmployee(row: Record<string, unknown>): Employee {
+    return EmployeeSchema.parse({
+      employeeId: row.employee_id,
+      companyId: row.company_id,
+      departmentId: row.department_id,
+      employeeCode: row.employee_code,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      email: row.email,
+      phone: row.phone,
+      dateOfBirth: row.date_of_birth,
+      gender: row.gender,
+      maritalStatus: row.marital_status,
+      nationality: row.nationality,
+      addressLine1: row.address_line1,
+      addressLine2: row.address_line2,
+      city: row.city,
+      state: row.state,
+      postalCode: row.postal_code,
+      country: row.country,
+      hireDate: row.hire_date,
+      terminationDate: row.termination_date,
+      employmentStatus: row.employment_status,
+      employmentType: row.employment_type,
+      jobTitle: row.job_title,
+      reportToEmployeeId: row.report_to_employee_id,
+      bankAccountNumber: row.bank_account_number,
+      bankName: row.bank_name,
+      taxIdentificationNumber: row.tax_identification_number,
+      socialSecurityNumber: row.social_security_number,
+      emergencyContactName: row.emergency_contact_name,
+      emergencyContactPhone: row.emergency_contact_phone,
+      emergencyContactRelationship: row.emergency_contact_relationship,
+      profileImageUrl: row.profile_image_url,
+      status: row.status,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      deletedAt: row.deleted_at,
+    });
+  }
+}
+
+export const employeeRepository = new EmployeeRepository();
+</file>
+
+<file path="src/middleware/auth.ts">
+import { Request, Response, NextFunction } from "express";
+import jwt from "jsonwebtoken";
+import { userRepository } from "../domain/repositories/UserRepository.js";
+
+export interface AuthRequest extends Request {
+  user?: {
+    userId: string;
+    companyId: string;
+    email: string;
+    username: string;
+    roleId: string | null;
+    permissions: string[];
+  };
+}
+
+interface JwtPayload {
+  userId: string;
+  companyId: string;
+  email: string;
+  username: string;
+  roleId: string | null;
+  permissions: string[];
+  iat?: number;
+  exp?: number;
+}
+
+export async function authenticate(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      res.status(401).json({
+        success: false,
+        error: {
+          code: "UNAUTHORIZED",
+          message: "Authentication required. Please provide a valid Bearer token.",
+        },
+      });
+      return;
+    }
+
+    const token = authHeader.split(" ")[1];
+    if (!token) {
+      res.status(401).json({
+        success: false,
+        error: {
+          code: "INVALID_TOKEN",
+          message: "Token is missing from the Authorization header.",
+        },
+      });
+      return;
+    }
+
+    const jwtSecret = process.env.JWT_SECRET || "nexus-erp-jwt-secret-key-2024";
+    const decoded = jwt.verify(token, jwtSecret) as JwtPayload;
+
+    const user = await userRepository.findById(decoded.userId);
+    if (!user) {
+      res.status(401).json({
+        success: false,
+        error: {
+          code: "USER_NOT_FOUND",
+          message: "User associated with this token no longer exists.",
+        },
+      });
+      return;
+    }
+
+    if (!user.isActive) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: "ACCOUNT_DISABLED",
+          message: "Your account has been disabled. Please contact your administrator.",
+        },
+      });
+      return;
+    }
+
+    if (user.isLocked) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: "ACCOUNT_LOCKED",
+          message: "Your account has been locked due to multiple failed login attempts.",
+        },
+      });
+      return;
+    }
+
+    req.user = {
+      userId: decoded.userId,
+      companyId: decoded.companyId,
+      email: decoded.email,
+      username: decoded.username,
+      roleId: decoded.roleId,
+      permissions: decoded.permissions,
+    };
+
+    next();
+  } catch (error: unknown) {
+    if (error instanceof jwt.TokenExpiredError) {
+      res.status(401).json({
+        success: false,
+        error: {
+          code: "TOKEN_EXPIRED",
+          message: "Your session has expired. Please log in again.",
+        },
+      });
+      return;
+    }
+    if (error instanceof jwt.JsonWebTokenError) {
+      res.status(401).json({
+        success: false,
+        error: {
+          code: "INVALID_TOKEN",
+          message: "The provided token is invalid or malformed.",
+        },
+      });
+      return;
+    }
+    next(error);
+  }
+}
+
+export function authorize(...allowedPermissions: string[]) {
+  return (req: AuthRequest, res: Response, next: NextFunction): void => {
+    try {
+      if (!req.user) {
+        res.status(401).json({
+          success: false,
+          error: {
+            code: "UNAUTHORIZED",
+            message: "Authentication required.",
+          },
+        });
+        return;
+      }
+
+      if (allowedPermissions.length === 0) {
+        next();
+        return;
+      }
+
+      const hasPermission = allowedPermissions.some((permission) =>
+        req.user!.permissions.includes(permission)
+      );
+
+      if (!hasPermission) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: "FORBIDDEN",
+            message: "You do not have the required permissions to perform this action.",
+            requiredPermissions: allowedPermissions,
+          },
+        });
+        return;
+      }
+
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+</file>
+
+<file path="src/middleware/errorHandler.ts">
+import { Request, Response, NextFunction } from "express";
+import { ZodError } from "zod";
+
+export class AppError extends Error {
+  public readonly statusCode: number;
+  public readonly code: string;
+  public readonly isOperational: boolean;
+
+  constructor(message: string, statusCode: number = 500, code: string = "INTERNAL_ERROR") {
+    super(message);
+    this.statusCode = statusCode;
+    this.code = code;
+    this.isOperational = true;
+    Object.setPrototypeOf(this, AppError.prototype);
+  }
+}
+
+export function errorHandler(err: Error, req: Request, res: Response, next: NextFunction): void {
+  console.error("Error:", {
+    message: err.message,
+    stack: err.stack,
+    path: req.path,
+    method: req.method,
+  });
+
+  if (err instanceof AppError) {
+    res.status(err.statusCode).json({
+      success: false,
+      error: {
+        code: err.code,
+        message: err.message,
+      },
+    });
+    return;
+  }
+
+  if (err instanceof ZodError) {
+    const validationErrors = err.issues.map((issue) => ({
+      field: issue.path.join("."),
+      message: issue.message,
+    }));
+
+    res.status(400).json({
+      success: false,
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Validation failed. Please check your input.",
+        details: validationErrors,
+      },
+    });
+    return;
+  }
+
+  if (err.name === "JsonWebTokenError" || err.name === "TokenExpiredError") {
+    res.status(401).json({
+      success: false,
+      error: {
+        code: "AUTH_ERROR",
+        message: "Invalid or expired token.",
+      },
+    });
+    return;
+  }
+
+  if (err.name === "SyntaxError" && "body" in err) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: "INVALID_JSON",
+        message: "Invalid JSON in request body.",
+      },
+    });
+    return;
+  }
+
+  res.status(500).json({
+    success: false,
+    error: {
+      code: "INTERNAL_ERROR",
+      message: process.env.NODE_ENV === "production" ? "An unexpected error occurred." : err.message,
+    },
+  });
+}
+</file>
+
+<file path="src/middleware/auditLog.ts">
+import { Response, NextFunction } from "express";
+import { AuthRequest } from "./auth.js";
+import { query } from "../config/database.js";
+import { v4 as uuidv4 } from "uuid";
+
+export function auditLog(action: string, entityType: string) {
+  return async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    const originalJson = res.json.bind(res);
+    
+    res.json = function (body: Record<string, unknown>): Response {
+      if (req.user && res.statusCode < 400) {
+        const auditLogId = uuidv4();
+        const entityId = req.params.id || body?.data?.id || null;
+        
+        query(
+          `INSERT INTO audit_logs (audit_log_id, company_id, user_id, action, entity_type, entity_id, 
+            old_values, new_values, ip_address, user_agent)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [
+            auditLogId,
+            req.user.companyId,
+            req.user.userId,
+            action,
+            entityType,
+            entityId,
+            JSON.stringify(req.body),
+            JSON.stringify(body?.data || body),
+            req.ip,
+            req.headers["user-agent"],
+          ]
+        ).catch((err: Error) => {
+          console.error("Failed to create audit log:", err);
+        });
+      }
+      
+      return originalJson(body);
+    };
+    
+    next();
+  };
+}
+</file>
+
+<file path="src/middleware/rateLimiter.ts">
+import rateLimit from "express-rate-limit";
+
+export const apiLimiter = rateLimit({
+  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || "900000", 10),
+  max: parseInt(process.env.RATE_LIMIT_MAX || "100", 10),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      code: "RATE_LIMIT_EXCEEDED",
+      message: "Too many requests, please try again later.",
+    },
+  },
+});
+
+export const auth
+
+**Automated Action:** Wrote 20 files to /tmp/atom-builds/atom_1
+
+⚠️ MISSING src/server.ts — regenerating with strict prompt...
+Successfully recovered and wrote missing files from retry!
+
+### QA CORRECTIONS ###
+# QA AUDIT REPORT - Phase 6 Enterprise ERP System
+
+## EXECUTIVE SUMMARY
+
+**Verdict: CORRECTIONS AND PATCHES REQUIRED**
+
+After thorough 3-pass evaluation, I've identified **8 critical issues** and **12 moderate issues** that must be addressed before this system can be considered production-grade.
+
+---
+
+## CRITICAL ISSUES (Must Fix Before Production)
+
+### C1: MISSING `src/server.ts` Entry Point
+**Severity:** BLOCKER
+**File:** Missing entirely
+**Issue:** The system cannot start without the main server file. The initial generation omitted this file entirely.
+
+**Required Fix:**
+```typescript
+// src/server.ts - Must be created
+import express from "express";
+import cors from "cors";
+import dotenv from "dotenv";
+import { apiLimiter } from "./middleware/rateLimiter.js";
+import { errorHandler } from "./middleware/errorHandler.js";
+import { userRoutes } from "./routes/userRoutes.js";
+import { productRoutes } from "./routes/productRoutes.js";
+import { customerRoutes } from "./routes/customerRoutes.js";
+import { saleRoutes } from "./routes/saleRoutes.js";
+import { employeeRoutes } from "./routes/employeeRoutes.js";
+// ... additional route imports
+
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// Middleware
+app.use(cors());
+app.use(express.json({ limit: "10mb" }));
+app.use(apiLimiter);
+
+// Routes
+app.use("/api/v1/users", userRoutes);
+app.use("/api/v1/products", productRoutes);
+app.use("/api/v1/customers", customerRoutes);
+app.use("/api/v1/sales", saleRoutes);
+app.use("/api/v1/employees", employeeRoutes);
+
+// Health check
+app.get("/health", (req, res) => {
+  res.json({ status: "ok", timestamp: new Date().toISOString() });
+});
+
+// Error handler
+app.use(errorHandler);
+
+app.listen(PORT, () => {
+  console.log(`Nexus ERP Server running on port ${PORT}`);
+});
+
+export default app;
+```
+
+---
+
+### C2: ROUTE FILES COMPLETELY MISSING
+**Severity:** BLOCKER
+**Files Missing:**
+- `src/routes/userRoutes.ts`
+- `src/routes/productRoutes.ts`
+- `src/routes/customerRoutes.ts`
+- `src/routes/saleRoutes.ts`
+- `src/routes/employeeRoutes.ts`
+- `src/routes/authRoutes.ts`
+
+**Issue:** The system references routes in `auth.ts` middleware but provides zero route implementations. The system cannot serve any API endpoints.
+
+**Required Fix - Example route file:**
+```typescript
+// src/routes/userRoutes.ts
+import { Router } from "express";
+import { authenticate, authorize } from "../middleware/auth.js";
+import { auditLog } from "../middleware/auditLog.js";
+import { userRepository } from "../domain/repositories/UserRepository.js";
+
+const router = Router();
+
+router.get("/", authenticate, authorize("users.read"), async (req, res, next) => {
+  try {
+    const users = await userRepository.findAll(req.user!.companyId);
+    res.json({ success: true, data: users.map(u => u.toJSON()) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/:id", authenticate, authorize("users.read"), async (req, res, next) => {
+  try {
+    const user = await userRepository.findById(req.params.id);
+    if (!user) {
+      return res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "User not found" } });
+    }
+    res.json({ success: true, data: user.toJSON() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ... additional CRUD routes
+
+export const userRoutes = router;
+```
+
+---
+
+### C3: RATE LIMITER FILE TRUNCATED
+**Severity:** HIGH
+**File:** `src/middleware/rateLimiter.ts`
+**Issue:** The file ends abruptly at `export const auth` - the export statement is incomplete. This will cause a parse error.
+
+**Required Fix - Complete file:**
+```typescript
+import rateLimit from "express-rate-limit";
+
+export const apiLimiter = rateLimit({
+  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || "900000", 10),
+  max: parseInt(process.env.RATE_LIMIT_MAX || "100", 10),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      code: "RATE_LIMIT_EXCEEDED",
+      message: "Too many requests, please try again later.",
+    },
+  },
+});
+
+export const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      code: "AUTH_RATE_LIMIT",
+      message: "Too many authentication attempts, please try again later.",
+    },
+  },
+});
+```
+
+---
+
+### C4: MISSING AUTH CONTROLLER FOR LOGIN/REGISTER
+**Severity:** HIGH
+**File:** Missing entirely
+**Issue:** There's no authentication controller for login, register, or token refresh. The `auth.ts` middleware validates tokens but provides no way to obtain them.
+
+**Required Fix - Create `src/controllers/authController.ts`:**
+```typescript
+import { Request, Response, NextFunction } from "express";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import { userRepository } from "../domain/repositories/UserRepository.js";
+import { AppError } from "../middleware/errorHandler.js";
+
+export async function login(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { username, password } = req.body;
+    
+    if (!username || !password) {
+      throw new AppError("Username and password are required", 400, "MISSING_CREDENTIALS");
+    }
+
+    const user = await userRepository.findByUsername(username);
+    if (!user) {
+      throw new AppError("Invalid credentials", 401, "INVALID_CREDENTIALS");
+    }
+
+    if (!user.isActive) {
+      throw new AppError("Account is disabled", 403, "ACCOUNT_DISABLED");
+    }
+
+    if (user.isLocked) {
+      throw new AppError("Account is locked due to multiple failed attempts", 423, "ACCOUNT_LOCKED");
+    }
+
+    const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
+    if (!isPasswordValid) {
+      await userRepository.updateLoginAttempts(user.userId!, user.failedLoginAttempts + 1);
+      throw new AppError("Invalid credentials", 401, "INVALID_CREDENTIALS");
+    }
+
+    await userRepository.updateLastLogin(user.userId!);
+
+    const jwtSecret = process.env.JWT_SECRET || "nexus-erp-jwt-secret-key-2024";
+    const token = jwt.sign(
+      {
+        userId: user.userId,
+        companyId: user.companyId,
+        email: user.email,
+        username: user.username,
+        roleId: user.roleId,
+        permissions: [], // Should be fetched from role_permissions
+      },
+      jwtSecret,
+      { expiresIn: process.env.JWT_EXPIRES_IN || "24h" }
+    );
+
+    res.json({
+      success: true,
+      data: {
+        token,
+        user: user.toJSON(),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+```
+
+---
+
+### C5: MISSING INPUT VALIDATION ON ALL REPOSITORY CREATE/UPDATE METHODS
+**Severity:** HIGH
+**Files:** All repository files
+**Issue:** Repository methods accept raw data without Zod validation before database insertion. The entity constructors validate, but the repository methods pass data directly from `mapRowToUser` without runtime validation of incoming data.
+
+**Example of missing validation in `UserRepository.create()`:**
+```typescript
+// Current (incomplete):
+public async create(userData: Omit<User, 'toJSON'>): Promise<User> {
+  // No validation of userData before insertion
+  const result = await query(`INSERT INTO users ...`);
+  return new User(this.mapRowToUser(result.rows[0]));
+}
+
+// Required fix:
+public async create(userData: Omit<User, 'toJSON'>): Promise<User> {
+  // Validate input data
+  const validatedData = UserSchema.omit({ 
+    userId: true, 
+    createdAt: true, 
+    updatedAt: true, 
+    deletedAt: true 
+  }).parse(userData);
+  
+  // Now proceed with insertion using validated data
+  const result = await query(`INSERT INTO users ...`);
+  return new User(this.mapRowToUser(result.rows[0]));
+}
+```
+
+---
+
+### C6: SQL INJECTION VULNERABILITY IN DYNAMIC QUERY BUILDING
+**Severity:** HIGH
+**Files:** All repository files with dynamic SQL
+**Issue:** The dynamic query building uses string concatenation for field names but parameterizes values. However, field names from `fieldMappings` are safe, but the pattern is fragile. More critically, the `search` functionality in `CustomerRepository` uses `LIKE` with proper parameterization, but the pattern should be reviewed for edge cases.
+
+**Evidence (CustomerRepository):**
+```typescript
+sql += ` AND (first_name ILIKE $${paramIndex} OR ...)`;
+params.push(`%${options.search}%`);
+// This is safe - good parameterization
+```
+
+**However, the UPDATE query building pattern is risky if fieldMappings is incomplete:**
+```typescript
+// In ProductRepository.update() - field names are hardcoded from mapping, which is safe
+// But if a new field is added to the entity without updating fieldMappings, it will be silently ignored
+```
+
+**Required Fix - Add validation that all provided fields are in fieldMappings:**
+```typescript
+const allowedFields = Object.keys(fieldMappings);
+const providedFields = Object.keys(productData).filter(k => k !== 'toJSON');
+const invalidFields = providedFields.filter(f => !allowedFields.includes(f));
+
+if (invalidFields.length > 0) {
+  throw new AppError(`Invalid fields: ${invalidFields.join(', ')}`, 400, "INVALID_FIELDS");
+}
+```
+
+---
+
+### C7: MISSING TRANSACTION MANAGEMENT FOR MULTI-TABLE OPERATIONS
+**Severity:** HIGH
+**File:** `SaleRepository.ts` - `create()` method
+**Issue:** The sale creation inserts into `sales_orders` and `sales_order_items` in separate queries without a database transaction. If the items insert fails, the system will have an orphan sales order.
+
+**Required Fix:**
+```typescript
+import { getClient } from "../../config/database.js";
+
+public async create(saleData: Omit<Sale, 'toJSON'>): Promise<Sale> {
+  const client = await getClient();
+  
+  try {
+    await client.query('BEGIN');
+    
+    const salesOrderId = uuidv4();
+    const now = new Date().toISOString();
+    
+    const result = await client.query(
+      `INSERT INTO sales_orders (...) VALUES (...) RETURNING *`,
+      [...]
+    );
+    
+    if (saleData.items && saleData.items.length > 0) {
+      for (const item of saleData.items) {
+        await client.query(
+          `INSERT INTO sales_order_items (...) VALUES (...)`,
+          [...]
+        );
+      }
+    }
+    
+    await client.query('COMMIT');
+    return new Sale(this.mapRowToSale(result.rows[0]));
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+```
+
+---
+
+### C8: NO PASSWORD STRENGTH VALIDATION
+**Severity:** HIGH
+**File:** `src/domain/entities/User.ts`
+**Issue:** The User entity has no password strength requirements. The seeder uses "Admin@123456" but there's no validation enforcing minimum password complexity.
+
+**Required Fix - Add password validation to UserSchema:**
+```typescript
+export const CreateUserSchema = UserSchema.extend({
+  password: z.string()
+    .min(8, "Password must be at least 8 characters")
+    .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
+    .regex(/[a-z]/, "Password must contain at least one lowercase letter")
+    .regex(/[0-9]/, "Password must contain at least one number")
+    .regex(/[^A-Za-z0-9]/, "Password must contain at least one special character"),
+});
+```
+
+---
+
+## MODERATE ISSUES (Should Fix Before Production)
+
+### M1: ZOD VERSION MISMATCH
+**File:** `package.json`
+**Issue:** Uses `"zod": "^4.0.0"` but Zod v4 is not yet released (current stable is v3.x). This will cause package resolution failures.
+
+**Fix:** Change to `"zod": "^3.22.0"`
+
+---
+
+### M2: MISSING INDEX ON `deleted_at` COLUMNS
+**Files:** `migrations.ts`
+**Issue:** All tables use soft deletes with `deleted_at` columns, but there are no indexes on `deleted_at`. This will cause full table scans on every query.
+
+**Required Fix - Add indexes:**
+```sql
+CREATE INDEX IF NOT EXISTS idx_products_deleted_at ON products(deleted_at);
+CREATE INDEX IF NOT EXISTS idx_customers_deleted_at ON customers(deleted_at);
+-- Add for all tables with soft delete
+```
+
+---
+
+### M3: MISSING COMPOSITE INDEXES FOR COMMON QUERIES
+**Files:** `migrations.ts`
+**Issue:** Many queries filter by `(company_id, deleted_at)` but there's no composite index for this pattern.
+
+**Required Fix:**
+```sql
+CREATE INDEX IF NOT EXISTS idx_products_company_deleted ON products(company_id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_customers_company_deleted ON customers(company_id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_sales_orders_company_deleted ON sales_orders(company_id, deleted_at);
+-- Add for all tables
+```
+
+---
+
+### M4: MISSING CASCADE DELETE BEHAVIOR
+**Files:** `migrations.ts`
+**Issue:** Foreign key constraints exist but no `ON DELETE CASCADE` or `ON DELETE SET NULL` clauses. This could cause deletion failures or orphaned records.
+
+**Example:** Deleting a `company` will fail because child records reference it.
+
+---
+
+### M5: NO ENVIRONMENT VARIABLE VALIDATION
+**File:** `.env`
+**Issue:** The `.env` file contains hardcoded values with no runtime validation. Missing required variables like `DATABASE_URL` will cause cryptic errors.
+
+**Required Fix - Create `src/config/env.ts`:**
+```typescript
+import { z } from "zod";
+
+const envSchema = z.object({
+  DATABASE_URL: z.string().url(),
+  JWT_SECRET: z.string().min(32),
+  JWT_EXPIRES_IN: z.string(),
+  PORT: z.string().transform(Number).default("3000"),
+  NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+  RATE_LIMIT_WINDOW_MS: z.string().transform(Number).default("900000"),
+  RATE_LIMIT_MAX: z.string().transform(Number).default("100"),
+});
+
+export const env = envSchema.parse(process.env);
+```
+
+---
+
+### M6: MISSING CORS CONFIGURATION
+**File:** Missing entirely
+**Issue:** `cors` is imported in the missing `server.ts` but no configuration is provided. In production, this should restrict allowed origins.
+
+**Required Fix in server.ts:**
+```typescript
+app.use(cors({
+  origin: process.env.NODE_ENV === 'production' 
+    ? ['https://app.nexuserp.com'] 
+    : '*',
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  credentials: true,
+}));
+```
+
+---
+
+### M7: NO HELMET SECURITY HEADERS
+**File:** Missing entirely
+**Issue:** No HTTP security headers (X-Content-Type-Options, X-Frame-Options, CSP, etc.)
+
+**Required Fix - Add to package.json:**
+```json
+"helmet": "^7.1.0"
+```
+
+**In server.ts:**
+```typescript
+import helmet from "helmet";
+app.use(helmet());
+```
+
+---
+
+### M8: MISSING REQUEST VALIDATION MIDDLEWARE
+**Files:** Missing entirely
+**Issue:** No middleware validates request bodies before they reach controllers. This duplicates validation logic.
+
+**Required Fix - Create `src/middleware/validate.ts`:**
+```typescript
+import { Request, Response, NextFunction } from "express";
+import { ZodSchema } from "zod";
+
+export function validate(schema: ZodSchema) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    try {
+      schema.parse(req.body);
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+```
+
+---
+
+### M9: MISSING API VERSIONING STRATEGY
+**Files:** Missing entirely
+**Issue:** No API versioning. The routes should be under `/api/v1/` but there's no versioning strategy documented or implemented.
+
+---
+
+### M10: MISSING ERROR RESPONSE CONSISTENCY
+**Files:** Multiple
+**Issue:** Error responses use different formats in different places. Some use `{ success: false, error: { code, message } }` but others may not.
+
+---
+
+### M11: NO LOGGING STRATEGY
+**Files:** Missing entirely
+**Issue:** Console logging is used throughout, but there's no structured logging (no Winston, Pino, or similar).
+
+---
+
+### M12: MISSING DATABASE CONNECTION POOL CONFIGURATION
+**File:** `src/config/database.ts`
+**Issue:** Pool configuration is minimal. Missing `statement_timeout`, `query_timeout`, and SSL configuration for production.
+
+**Required Fix:**
+```typescript
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 20,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 2000,
+  statement_timeout: 30000, // 30 seconds
+  query_timeout: 30000,
+  ssl: process.env.NODE_ENV === 'production' 
+    ? { rejectUnauthorized: true } 
+    : false,
+});
+```
+
+---
+
+## PATCH FILES SUMMARY
+
+### Patch 1: Complete `src/server.ts`
+```typescript
+// Create this file with the content provided in C1
+```
+
+### Patch 2: Complete `src/middleware/rateLimiter.ts`
+```typescript
+// Replace truncated file with complete version from C3
+```
+
+### Patch 3: Create `src/controllers/authController.ts`
+```typescript
+// Create with content from C4
+```
+
+### Patch 4: Update `package.json` zod version
+```json
+// Change "zod": "^4.0.0" to "zod": "^3.22.0"
+```
+
+### Patch 5: Create route files
+Create all route files referenced in C2.
+
+### Patch 6: Add transaction support to SaleRepository
+Implement `BEGIN/COMMIT/ROLLBACK` as shown in C7.
+
+### Patch 7: Add environment validation
+Create `src/config/env.ts` as shown in M5.
+
+### Patch 8: Add password validation
+Update `UserSchema` as shown in C8.
+
+---
+
+## FINAL VERDICT
+
+**STATUS: FAIL - CORRECTIONS REQUIRED**
+
+This codebase has a solid architectural foundation with proper entity definitions, repository pattern, and middleware structure. However, the missing `server.ts`, incomplete `rateLimiter.ts`, absent route files, and lack of transaction management make this system **non-functional in its current state**.
+
+**Priority Fix Order:**
+1. Create `src/server.ts` (C1)
+2. Create all route files (C2)
+3. Fix `rateLimiter.ts` (C3)
+4. Create auth controller (C4)
+5. Add transaction management (C7)
+6. Fix zod version (M1)
+7. Add input validation (C5)
+8. Add environment validation (M5)
+
+**Estimated effort to fix:** 4-6 hours for a senior developer
+
+**Do not deploy this code to any environment until all CRITICAL issues are resolved.**

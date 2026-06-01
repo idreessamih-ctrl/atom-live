@@ -1,0 +1,20 @@
+{
+  "*.{ts,tsx}": [
+    "eslint --fix",
+    "prettier --write",
+    "bash -c 'tsc --noEmit'"
+  ],
+  "*.{js,jsx}": [
+    "eslint --fix",
+    "prettier --write"
+  ],
+  "*.{json,md,yaml,yml}": [
+    "prettier --write"
+  ],
+  "*.sql": [
+    "sql-formatter --fix"
+  ],
+  "package.json": [
+    "sort-package-json"
+  ]
+}

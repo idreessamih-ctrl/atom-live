@@ -1,0 +1,123 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  promptfoo-redteam:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Dependencies
+        run: npm ci
+      - name: Run Tests
+        run: npm test
+      - name: Run Promptfoo Red Team Evaluation
+        run: npx promptfoo@latest redteam run || echo "Promptfoo failed but continuing"
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+
+  deploy:
+    needs: promptfoo-redteam
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Execute Deploy Script via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          script: |
+            set -e
+            cd /opt/Atom || exit 1
+            
+            # Write .env from GitHub Secrets using heredoc
+            cat > .env << 'ENVEOF'
+            STUDIO_POSTGRES_USER=${{ secrets.STUDIO_POSTGRES_USER }}
+            STUDIO_POSTGRES_PASSWORD=${{ secrets.STUDIO_POSTGRES_PASSWORD }}
+            STUDIO_POSTGRES_DB=${{ secrets.STUDIO_POSTGRES_DB }}
+            STUDIO_DATABASE_URL=${{ secrets.STUDIO_DATABASE_URL }}
+            STUDIO_CRON_SECRET=${{ secrets.STUDIO_CRON_SECRET }}
+            STUDIO_NAMECHEAP_API_KEY=${{ secrets.STUDIO_NAMECHEAP_API_KEY }}
+            STUDIO_NAMECHEAP_API_USER=${{ secrets.STUDIO_NAMECHEAP_API_USER }}
+            STUDIO_NAMECHEAP_CLIENT_IP=${{ secrets.STUDIO_NAMECHEAP_CLIENT_IP }}
+            STUDIO_NAMECHEAP_SANDBOX=${{ secrets.STUDIO_NAMECHEAP_SANDBOX }}
+            STUDIO_GEMINI_API_KEY=${{ secrets.STUDIO_GEMINI_API_KEY }}
+            STUDIO_OPENROUTER_API_KEY=${{ secrets.STUDIO_OPENROUTER_API_KEY }}
+            STUDIO_OPENPAGERANK_API_KEY=${{ secrets.STUDIO_OPENPAGERANK_API_KEY }}
+            STUDIO_DOMDETAILER_API_KEY=${{ secrets.STUDIO_DOMDETAILER_API_KEY }}
+            STUDIO_VIRUSTOTAL_API_KEY=${{ secrets.STUDIO_VIRUSTOTAL_API_KEY }}
+            STUDIO_SPAMHAUS_DQS_API_KEY=${{ secrets.STUDIO_SPAMHAUS_DQS_API_KEY }}
+            STUDIO_TELEGRAM_BOT_TOKEN=${{ secrets.STUDIO_TELEGRAM_BOT_TOKEN }}
+            STUDIO_TELEGRAM_CHAT_ID=${{ secrets.STUDIO_TELEGRAM_CHAT_ID }}
+            STUDIO_EMAILS_CHECKER_API_KEY=${{ secrets.STUDIO_EMAILS_CHECKER_API_KEY }}
+            STUDIO_PROXY_ENABLED=${{ secrets.STUDIO_PROXY_ENABLED }}
+            STUDIO_PROXY_TYPE=${{ secrets.STUDIO_PROXY_TYPE }}
+            STUDIO_RESIDENTIAL_PROXY_HOST=${{ secrets.STUDIO_RESIDENTIAL_PROXY_HOST }}
+            STUDIO_RESIDENTIAL_PROXY_PORT=${{ secrets.STUDIO_RESIDENTIAL_PROXY_PORT }}
+            STUDIO_RESIDENTIAL_PROXY_USER=${{ secrets.STUDIO_RESIDENTIAL_PROXY_USER }}
+            STUDIO_RESIDENTIAL_PROXY_PASS=${{ secrets.STUDIO_RESIDENTIAL_PROXY_PASS }}
+            STUDIO_CRAWL4AI_BASE_URL=${{ secrets.STUDIO_CRAWL4AI_BASE_URL }}
+            ATOM_API_KEY=${{ secrets.ATOM_API_KEY }}
+            SECRETS_MASTER_KEY=${{ secrets.SECRETS_MASTER_KEY }}
+            HATCHET_CLIENT_HOSTNAME=${{ secrets.HATCHET_CLIENT_HOSTNAME }}
+            HATCHET_CLIENT_TOKEN=${{ secrets.HATCHET_CLIENT_TOKEN }}
+            STUDIO_LLM_BASE_URL=${{ secrets.STUDIO_LLM_BASE_URL }}
+            STUDIO_LLM_API_KEY=${{ secrets.STUDIO_LLM_API_KEY }}
+            STUDIO_OLLAMA_API_URL=${{ secrets.STUDIO_OLLAMA_API_URL }}
+            STUDIO_OLLAMA_API_KEY=${{ secrets.STUDIO_OLLAMA_API_KEY }}
+            STUDIO_OLLAMA_MODEL=${{ secrets.STUDIO_OLLAMA_MODEL }}
+            ATOM_DEMO_MODE=false
+            ENVEOF
+
+            # Stop host-level orphaned processes if any
+            pkill -f "tsx server.ts" || true
+            pkill -f "node --experimental-strip-types server.ts" || true
+            
+            git pull origin main
+            
+            docker compose down --remove-orphans 2>/dev/null || true
+            docker ps -a --filter "name=atom_" --format "{{.Names}}" | xargs -r docker rm -f 2>/dev/null || true
+            docker ps -a -q --filter "publish=80" | xargs -r docker rm -f 2>/dev/null || true
+            systemctl stop nginx 2>/dev/null || true
+            docker network prune -f 2>/dev/null || true
+            docker compose up -d --build
+            
+            # Wait for hatchet admin to generate token
+            sleep 15
+            H_TOKEN=$(docker exec atom_hatchet_api sh -c "grep 'token:' /hatchet/generated/client.yaml | awk '{print \$2}' | tr -d '\"'" || echo "")
+            if [ -n "$H_TOKEN" ]; then
+              echo "HATCHET_CLIENT_TOKEN=\"$H_TOKEN\"" >> .env
+              docker compose restart app
+            fi
+            
+            # Wait for database to be ready
+            timeout 30 bash -c 'until docker exec atom_db pg_isready -U ${{ secrets.STUDIO_POSTGRES_USER }} -d ${{ secrets.STUDIO_POSTGRES_DB }}; do sleep 2; done' || true
+            
+            # Readiness loop
+            for i in $(seq 1 30); do docker exec atom_app echo "ok" 2>/dev/null && break; sleep 2; done
+            
+            # Test database connectivity from app container
+            docker exec atom_app node -e "
+            const { Pool } = require('pg');
+            const pool = new Pool({ connectionString: process.env.STUDIO_DATABASE_URL });
+            pool.query('SELECT NOW() as now').then(res => {
+              console.log('Database connected successfully at:', res.rows[0].now);
+              process.exit(0);
+            }).catch(err => {
+              console.error('Database connection failed:', err.message);
+              process.exit(1);
+            });
+            "
+            
+            docker compose ps

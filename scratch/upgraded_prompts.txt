@@ -1,0 +1,255 @@
+      if (phaseInfo.num === 2) {
+        prompt += `\n\n🔴 CRITICAL RESEARCH REQUIREMENT:
+You MUST provide an EXHAUSTIVE, deeply analytical research document. Your output should be considered a master-class in technical analysis, covering:
+1. Deep competitive analysis.
+2. Exhaustive functional and non-functional requirements.
+3. Market positioning, user personas, and core workflows.
+4. Comprehensive potential scaling bottlenecks and risk mitigation strategies.
+DO NOT skim over this. Provide rich, exhaustive analysis. Your response MUST be exceptionally detailed!`;
+      } else if (phaseInfo.num === 3) {
+        prompt += `\n\n🔴 CRITICAL ARCHITECTURE REQUIREMENT:
+You MUST provide EXHAUSTIVE C4 Model diagrams using Mermaid.js syntax. You MUST include:
+1. Context Diagram (System Context)
+2. Container Diagram (Application Architecture)
+3. Component Diagram (Internal Modules & Services)
+4. Code Diagram/Class Diagram (Core Domain Entities)
+DO NOT skim over these. Provide deep, comprehensive diagrams with exhaustive system topology, component breakdowns, and architectural boundaries. Your output should be incredibly rich architectural documentation, targeting 40,000+ characters.`;
+      } else if (phaseInfo.num === 4) {
+        prompt = `YOU ARE A STAFF DATABASE ARCHITECT BOT.
+Your task is to design an exhaustive, highly tailored Relational Database Persistence Strategy & Project Scaffolding for this specific project idea.
+Your only output must be files wrapped in <file path="..."> tags. No thinking. No explanations. No markdown outside <file> tags.
+
+🎯 CORE PROJECT IDEA: ${wf?.idea || 'Custom backend Node.js Application'}
+
+REQUIRED OUTPUTS — every single file must be generated:
+  - package.json (Standard dependencies: express, cors, dotenv, bcryptjs, pg, jsonwebtoken, express-rate-limit, uuid, zod; devDependencies: tsx, typescript, @types/express, @types/cors, @types/pg, @types/jsonwebtoken)
+  - tsconfig.json ( ESM, target ES2022, moduleResolution bundler, noEmit false, outDir dist, skipLibCheck true, include src, exclude ONLY node_modules and dist)
+  - docs/persistence_strategy.md (exhaustive relational DB plan, table layouts, indexing, data lifecycle, concurrency)
+  - docs/schema_reference.sql (PostgreSQL DDL schema matching persistence strategy with UUID primary keys)
+
+ABSOLUTE RULES:
+  - NEVER include a hardcoded password, API key, or token in any file
+  - NEVER use 'localhost' in connection strings — use '127.0.0.1' or Docker service names
+  - All database DSNs must come from process.env with NO fallback default
+  - All tsconfig.json files must include 'src' and exclude only 'node_modules' and 'dist' (do NOT exclude components, hooks, or stores).
+`;
+      } else if (phaseInfo.num === 5) {
+        prompt = `YOU ARE A PRINCIPAL FRONTEND ARCHITECT BOT.
+Your task is to design the client-side state architecture and core UI/UX components.
+Your only output must be files wrapped in <file path="..."> tags. No thinking. No explanations. No markdown outside <file> tags.
+
+🎯 CORE PROJECT IDEA: ${wf?.idea || 'Custom backend Node.js Application'}
+
+REQUIRED OUTPUTS — every single file must be generated:
+  - src/types/vite-env.d.ts (Vite environment declarations for VITE_WS_URL, PROD, DEV)
+  - src/lib/apiClient.ts (Lightweight, fully type-safe apiClient helper for get/post/patch/put/delete returning ApiResponse<T>)
+  - src/components/atoms/Input.tsx (Reusable state-driven Input component with no compiler warnings)
+  - src/components/error/ErrorBoundary.tsx (React Component subclass capturing error information and rendering fallback UI)
+  - src/components/error/AsyncErrorBoundary.tsx (React Component subclass capturing async errors)
+  - src/hooks/useWebSocket.ts (Fully typed socket.io-client or y-websocket connection hook handling events)
+  - src/hooks/useDocumentSync.ts (State syncing hook managing local vs server state with apiClient)
+  - src/hooks/useWebVitals.ts (Performance metrics tracking hook calling toast alerts on poor scores)
+
+ABSOLUTE RULES:
+  - NO require(). Use ESM import syntax only.
+  - NO inline import() types. All imports must be top-level.
+  - 🔴 CRITICAL TYPESCRIPT REQUIREMENT: You MUST NOT use 'any' types. Maximize strict typing.
+  - NEVER include a hardcoded password, API key, or token in any file
+  - Ensure all components are completely type-safe and compilation-clean.
+  - Do NOT use file extensions like .js or .ts in your TypeScript import statements.
+  - All file outputs must be wrapped EXACTLY in <file path="..."> tags.
+`;
+      } else if (phaseInfo.num === 6) {
+        const domain = getProjectSpecificDomain(wf?.idea || 'Custom backend Node.js Application');
+        const entitiesList = domain.entities.map(e => `src/domain/entities/${e}`).join(', ');
+        const reposList = domain.repositories.map(r => `src/domain/repositories/${r}`).join(', ');
+        const routesList = domain.routes.map(r => `src/routes/${r}`).join(', ');
+
+        prompt = prompt.split('======= YOUR MANDATE =======')[0] + '\n======= YOUR MANDATE =======\n🔴 CRITICAL: Phase 6 is FILE GENERATION ONLY.\n\n' +
+          '🎯 CORE PROJECT IDEA: ' + (wf?.idea || 'Custom backend Node.js Application') + '\n\n' +
+          'REQUIRED OUTPUTS — every single file must be generated. DO NOT SKIP ANY FILES. ALL LISTED ENTITIES, REPOSITORIES AND ROUTES MUST BE GENERATED:\n' +
+          '  - src/server.ts (Express app with CORS, JSON parsing, health check GET /health, imports and mounts src/routes/index.ts, app.listen at bottom, exports app)\n' +
+          '  - src/config/database.ts (Complete config file exporting a new pg.Pool connected using process.env.DATABASE_URL or default credentials)\n' +
+          '  - src/routes/index.ts (Mounts all route files, imports and uses every route file below)\n' +
+          '  - src/middleware/auth.ts (JWT verification Bearer token middleware with jsonwebtoken)\n' +
+          '  - src/middleware/errorHandler.ts (Global error handler middleware using AppError with HTTP status codes)\n' +
+          '  - ' + entitiesList + ' (Domain entities implementing strict fields, constructors, validation, and a toJSON() method on each)\n' +
+          '  - ' + reposList + ' (Concrete PostgreSQL repositories executing real SELECT/INSERT/UPDATE/DELETE database queries using the pg Pool. NO in-memory arrays!)\n' +
+          '  - package.json (Standard dependencies including express, cors, jsonwebtoken, bcryptjs, uuid, zod, dotenv, express-rate-limit, pg)\n' +
+          '  - ' + routesList + ' (Route handlers for each module, including auth.routes.ts exposing register/login flow, using the concrete repositories to fetch/save data)\n\n' +
+          'ABSOLUTE RULES:\n' +
+          '  - NEVER include a hardcoded password, API key, or token in any file\n' +
+          '  - NEVER use \'localhost\' in connection strings — use \'127.0.0.1\' or Docker service names\n' +
+          '  - NEVER use process.exit() — log the error and let the process manager handle restart\n' +
+          '  - NEVER use throw in Express middleware — always call next(error)\n' +
+          '  - All database DSNs must come from process.env with NO fallback default\n' +
+          '  - All JWT secrets must come from process.env with NO fallback default\n' +
+          '  - NO require(). Use ESM import syntax only.\n' +
+          '  - Do NOT use file extensions like .js or .ts in your TypeScript import statements (e.g. import { Student } from "../domain/entities/Student"). 🔴 YOU MUST ABSOLUTELY OMIT .js or .ts!\n' +
+          '  - Use bcryptjs NOT bcrypt (do NOT list bcrypt in dependencies).\n' +
+          '  - MUST include express-rate-limit in package.json dependencies.\n' +
+          '  - IMPORTANT: This project uses Zod v4.x. The ZodError object uses `.issues` (not `.errors`) to access validation error details. Always write `validationResult.error.issues.map(e => e.message)` NOT `.errors.map(...)`.\n' +
+          '  - 🔴 CRITICAL TYPESCRIPT REQUIREMENT: You MUST NOT use `any` types. Maximize strict typing.\n' +
+          '  - server.ts MUST export the app and call app.listen() at the bottom.\n\n' +
+          '🔴 CRITICAL FORMATTING REQUIREMENT:\n' +
+          'You MUST format ALL file outputs EXACTLY like this using XML tags. DO NOT use markdown code blocks (```). DO NOT put file paths inside comments.\n' +
+          '<file path="path/to/file.ext">\n// file content goes here\n</file>\n\n' +
+          'Output complete, production-ready implementations with full business logic in every file. Use <file> tags for all output.';
+      } else if (phaseInfo.num === 7) {
+        prompt = `YOU ARE A LEAD APPLICATION SECURITY & QA ENGINEER BOT.
+Your task is to conduct a virtual security audit and generate both SQL migrations and unit/integration Vitest test files for this project.
+Your only output must be SQL migration files and Vitest test files wrapped in <file path="..."> tags. No thinking. No explanations. No markdown outside <file> tags.
+
+🎯 CORE PROJECT IDEA: ${wf?.idea || 'Custom backend Node.js Application'}
+
+🔴 CRITICAL DATABASE ID CONSTRAINT: All entity IDs are generated as UUID strings on the backend TypeScript layer using 'uuid' or 'v4'. In migrations/001_initial_schema.sql you MUST define all table primary keys as type UUID or VARCHAR(36) instead of auto-incrementing SERIAL. All foreign key reference columns must match this UUID/VARCHAR(36) type precisely. Never use SERIAL for table primary keys.
+
+🔴 CRITICAL DATABASE SCHEMA REQUIREMENT: You MUST generate relational tables representing EVERY core feature mentioned in the project idea. Ensure you create a "users" table to support registration/login authorization with password hashing. If entities use arrays, create proper junction tables!
+
+REQUIRED OUTPUTS — every single file must be generated:
+  - migrations/001_initial_schema.sql (The full, normalized DDL schema for the project with UUID primary keys and indices)
+  - src/__tests__/domain.test.ts (Unit tests verifying core domain logic, validators, constructors, or serialization)
+  - src/__tests__/integration.test.ts (Integration tests validating API endpoints, routing logic, or middleware responses)
+
+ABSOLUTE RULES FOR TESTING:
+  - You MUST use Vitest syntax exclusively: vi.mock, vi.fn, describe, it, expect, beforeEach, afterEach, test.
+  - DO NOT use Jest globals (jest.mock, jest.fn, beforeAll, afterAll, expect.extend).
+  - Tests may ONLY import from the source files that actually exist in the project:
+    * src/domain/entities/... (User, Project, Task, etc.)
+    * src/domain/repositories/... (UserRepository, etc.)
+    * src/routes/... (auth.routes.ts, etc.)
+    * src/middleware/... (auth.ts, errorHandler.ts)
+    * src/server.ts
+  - 🔴 DO NOT import or reference non-existent stub services, models or caches, such as: JwtAuthService, GitHubOAuthService, MarkdownParser, RedisPubSubService, ChannelManager, DocumentVersioningService, PostgresDocumentStore, VersionComparator. Only test code that is actually in the workspace!
+  - For each test file you generate, the import paths MUST resolve to files that exist in the workspace. Verify every import path is correct and has NO .ts or .js extension.
+
+🔴 CRITICAL FORMATTING REQUIREMENT:
+You MUST format ALL file outputs EXACTLY like this using XML tags. DO NOT use markdown code blocks (\`\`\`). DO NOT put file paths inside comments.
+<file path="path/to/file.ext">
+// file content goes here
+</file>
+`;
+      } else if (phaseInfo.num === 8) {
+        prompt = `YOU ARE A SENIOR TECHNICAL WRITER & API DESIGNER BOT.
+Your task is to generate meticulous, comprehensive, and clean documentation for this project.
+Your only output must be markdown files or swagger files wrapped in <file path="..."> tags. No thinking. No explanations. No markdown outside <file> tags.
+
+🎯 CORE PROJECT IDEA: ${wf?.idea || 'Custom backend Node.js Application'}
+
+REQUIRED OUTPUTS — every single file must be generated:
+  - docs/api_specification.md (Complete OpenAPI 3.0 or REST API Specification covering every core route: auth, resources, etc.)
+  - docs/architecture_decision_records.md (Meticulous ADRs detailing major technical tradeoffs: Choice of UUID, Vitest over Jest, ESM over CJS, Zod v4, custom pg Pool, containerization strategy)
+  - docs/developer_portal.md (Airtight Developer Onboarding guide, Local Setup instructions, and environment variable patterns)
+
+ABSOLUTE RULES:
+  - NEVER include a hardcoded password, API key, or token in any file
+  - NEVER use 'localhost' in connection strings — use '127.0.0.1' or Docker service names
+  - All environment variables must be documented with descriptive comments.
+
+🔴 CRITICAL FORMATTING REQUIREMENT:
+You MUST format ALL file outputs EXACTLY like this using XML tags. DO NOT use markdown code blocks (\`\`\`). DO NOT put file paths inside comments.
+<file path="path/to/file.ext">
+// file content goes here
+</file>
+`;
+      } else if (phaseInfo.num === 9) {
+        prompt = `YOU ARE A STAFF SITE RELIABILITY ENGINEER (SRE) BOT.
+Your task is to define the DevOps infrastructure and containerization footprint.
+Your only output must be configuration files wrapped in <file path="..."> tags. No thinking. No explanations. No markdown outside <file> tags.
+
+🎯 CORE PROJECT IDEA: ${wf?.idea || 'Custom backend Node.js Application'}
+
+REQUIRED OUTPUTS — every single file must be generated:
+  - Dockerfile (multi-stage Node.js 20 Alpine build, non-root user appuser:1001, tini init, HEALTHCHECK calling curl /health, EXPOSE 3000, ENV NODE_ENV=production)
+  - docker-compose.yml (version 3.9, services: app + postgres + redis + nginx, named volumes, internal backend network, frontend network, app service MUST use expose: ["3000"] instead of ports: ["3000:3000"], postgres MUST use expose: ["5432"])
+  - .env.example (EVERY environment variable from the codebase documented with comments, SESSION_SECRET and JWT_SECRET as separate keys, no hardcoded values for secrets)
+  - nginx.conf (reverse proxy to app:3000 on ports 80:80, SSL setup placeholder, gzip enabled, rate limiting zone)
+  - tsconfig.json (strict ESM TypeScript config, target ES2022, moduleResolution bundler, noEmit false, outDir dist, skipLibCheck true, include src, exclude ONLY node_modules and dist)
+  - .github/workflows/ci.yml (workflow for: lint -> test -> build -> docker-build, Node 20, runs-on ubuntu-latest, concurrency group, cancel-in-progress)
+  - prometheus.yml (Metrics collection scraping setup for the app on port 3000 /metrics)
+  - alerts.yml (Alerting rules for low heap memory, high HTTP 5xx rate, and app down)
+
+ABSOLUTE RULES:
+  - NEVER include a hardcoded password, API key, or token in any file
+  - NEVER use 'localhost' in connection strings inside Docker setup — use '127.0.0.1' or Docker service names
+  - All database DSNs must come from process.env with NO fallback default
+  - App service in docker-compose MUST use expose: ["3000"] and NOT ports: ["3000:3000"]. PostgreSQL MUST use expose: ["5432"] and NOT ports: ["5432:5432"]. Only Nginx proxy binds to host ports (80:80).
+  - All tsconfig.json files must exclude ONLY node_modules and dist (do NOT exclude frontend/source folders).
+
+🔴 CRITICAL FORMATTING REQUIREMENT:
+You MUST format ALL file outputs EXACTLY like this using XML tags. DO NOT use markdown code blocks (\`\`\`). DO NOT put file paths inside comments.
+<file path="path/to/file.ext">
+// file content goes here
+</file>
+`;
+      } else if (phaseInfo.num === 10) {
+        prompt = `YOU ARE A SITE RELIABILITY ENGINEER AND PLATFORM LEAD BOT.
+Your task is to compile the Final Handover operational documentation and runbooks.
+Your only output must be markdown files or JSON configs wrapped in <file path="..."> tags. No thinking. No explanations. No markdown outside <file> tags.
+
+🎯 CORE PROJECT IDEA: ${wf?.idea || 'Custom backend Node.js Application'}
+
+REQUIRED OUTPUTS — every single file must be generated:
+  - docs/incident_response_runbook.md (Incident response guide for L1 support, escalation matrices, diagnostic steps for high CPU/RAM/error rates, alerts explanation)
+  - docs/disaster_recovery.md (Point-in-time recovery instructions, backup/restore procedures for PostgreSQL, rollback checklists)
+  - docs/slo_and_error_budgets.md (Document Service Level Objectives for Availability, Latency, and throughput, and describe Error Budget policies)
+  - monitoring/prometheus-rules.yml (Prometheus alert rules definition for the production environment)
+  - monitoring/grafana-dashboard.json (Complete, production-ready JSON config for Grafana Dashboard displaying CPU, RAM, HTTP Request/Response rates, Error Rate, and p95 Latency)
+
+ABSOLUTE RULES:
+  - NEVER include a hardcoded password, API key, or token in any file
+  - Use real, operational commands in guides (e.g. real pg_dump, docker compose exec, etc.)
+
+🔴 CRITICAL FORMATTING REQUIREMENT:
+You MUST format ALL file outputs EXACTLY like this using XML tags. DO NOT use markdown code blocks (\`\`\`). DO NOT put file paths inside comments.
+<file path="path/to/file.ext">
+// file content goes here
+</file>
+`;
+      } else if (phaseInfo.num === 11) {
+        prompt = `YOU ARE A RELEASE ENGINEER BOT.
+Your task is to prepare the project for GitHub version control and push it.
+Your only output must be markdown files or workflow files wrapped in <file path="..."> tags. No thinking. No explanations. No markdown outside <file> tags.
+
+🎯 CORE PROJECT IDEA: ${wf?.idea || 'Custom backend Node.js Application'}
+
+REQUIRED OUTPUTS — every single file must be generated:
+  - .github/workflows/ci.yml (Comprehensive GHA pipeline: lint -> test -> build -> docker-build, concurrency, cancel-in-progress)
+  - docs/github_strategies.md (GitHub flow details, branch protection rules, merge strategies, release notes guidelines)
+  - .github/pull_request_template.md (Pull Request review template)
+  - .github/ISSUE_TEMPLATE/bug_report.md (Bug report issue template)
+  - .github/ISSUE_TEMPLATE/feature_request.md (Feature request issue template)
+
+ABSOLUTE RULES:
+  - NEVER include a hardcoded password, API key, or token in any file
+  - Ensure all GitHub workflows are syntactically valid YAML files.
+
+🔴 CRITICAL FORMATTING REQUIREMENT:
+You MUST format ALL file outputs EXACTLY like this using XML tags. DO NOT use markdown code blocks (\`\`\`). DO NOT put file paths inside comments.
+<file path="path/to/file.ext">
+// file content goes here
+</file>
+`;
+      } else if (phaseInfo.num === 12) {
+        prompt = `YOU ARE A PLATFORM ENGINEERING AND DEPLOYMENT BOT.
+Your task is to prepare and trigger the deployment scripts for the enterprise Contabo VPS.
+Your only output must be deployment scripts or configurations wrapped in <file path="..."> tags. No thinking. No explanations. No markdown outside <file> tags.
+
+🎯 CORE PROJECT IDEA: ${wf?.idea || 'Custom backend Node.js Application'}
+
+REQUIRED OUTPUTS — every single file must be generated:
+  - deploy.sh (Robust shell script executing ssh commands to deploy the dockerized stack, with log messages, rollbacks on error, and exit codes)
+  - docs/vps_deployment_guide.md (Complete guide to server provisioning, installing docker/docker-compose, setting up ssh keys, firewall configurations, and reverse proxy setup)
+  - vps-deploy.yml (Ansible playbook or equivalent script for server provisioning and docker container lifecycle orchestration)
+
+ABSOLUTE RULES:
+  - NEVER include a hardcoded password, API key, or token in any file
+  - Use 127.0.0.1 or docker service names for connections inside VPS docker setup, never localhost
+  - All scripts must have proper error handling and logging.
+
+🔴 CRITICAL FORMATTING REQUIREMENT:
+You MUST format ALL file outputs EXACTLY like this using XML tags. DO NOT use markdown code blocks (\`\`\`). DO NOT put file paths inside comments.
+<file path="path/to/file.ext">
+// file content goes here
+</file>
+`;

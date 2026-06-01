@@ -1,0 +1,113 @@
+name: Release Management
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  create-release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      
+      - name: Generate Release Notes
+        id: release_notes
+        uses: release-drafter/release-drafter@v5
+        with:
+          config-name: release-drafter.yml
+          publish: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Create Release
+        id: create_release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref }}
+          release_name: Release ${{ github.ref_name }}
+          body: ${{ steps.release_notes.outputs.body }}
+          draft: false
+          prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'beta') }}
+      
+      - name: Build Release Assets
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          tar -czf nexus-erp-${{ github.ref_name }}.tar.gz dist/ package.json
+          zip -r nexus-erp-${{ github.ref_name }}.zip dist/ package.json
+      
+      - name: Upload Release Assets
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: ./nexus-erp-${{ github.ref_name }}.tar.gz
+          asset_name: nexus-erp-${{ github.ref_name }}.tar.gz
+          asset_content_type: application/gzip
+      
+      - name: Upload ZIP Asset
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: ./nexus-erp-${{ github.ref_name }}.zip
+          asset_name: nexus-erp-${{ github.ref_name }}.zip
+          asset_content_type: application/zip
+      
+      - name: Publish to Package Registry
+        run: |
+          echo "//registry.npmjs.org/:_authToken=${{ secrets.NPM_TOKEN }}" > .npmrc
+          npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  deploy-release:
+    name: Deploy Release
+    needs: [create-release]
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://app.nexus-erp.com
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Configure kubectl
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBE_CONFIG_PRODUCTION }}" | base64 -d > $HOME/.kube/config
+      
+      - name: Deploy Release
+        run: |
+          # Update production with new version
+          kubectl set image deployment/nexus-erp-api \
+            nexus-erp-api=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${GITHUB_REF#refs/tags/v} \
+            -n production
+          
+          # Wait for successful rollout
+          kubectl rollout status deployment/nexus-erp-api -n production --timeout=15m
+      
+      - name: Post-Deployment Validation
+        run: |
+          # Run comprehensive test suite
+          ./scripts/post-deployment-tests.sh
+          
+          # Performance benchmark
+          ./scripts/benchmark.sh --threshold 200ms
+      
+      - name: Update Documentation
+        run: |
+          # Generate API documentation
+          pnpm docs:generate
+          
+          # Update changelog
+          pnpm changelog:update
