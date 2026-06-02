@@ -615,7 +615,7 @@
         "url": "http://172.17.0.1:3099/save-files",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "{\n  \"projectName\": \"={{ $json.idea.replace(/[^a-z0-9-]/gi,'-').toLowerCase() }}\",\n  \"files\": \"={{ $json.extractedFiles }}\"\n}",
+        "jsonBody": "={{ { \"projectName\": $json.idea.replace(/[^a-z0-9-]/gi,\"-\").toLowerCase(), \"files\": $json.extractedFiles } }}",
         "options": {
           "putResponseInField": "saveResult"
         }
