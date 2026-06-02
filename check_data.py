@@ -1,25 +1,35 @@
 import sqlite3, json
 
 DB = "/var/lib/docker/volumes/atomn8n_n8n_data/_data/database.sqlite"
-EID = 56
+EID = 57
 
 db = sqlite3.connect(DB)
 cur = db.execute("SELECT data FROM execution_data WHERE executionId = ?", (EID,))
 data = json.loads(cur.fetchone()[0])
 
-# Find SyntaxError and surrounding context
-strings = [s for s in data if isinstance(s, str)]
+# Trace through the dict references to find error
+for item in data:
+    if not isinstance(item, dict):
+        continue
+    if "error" in item:
+        idx_str = item["error"]
+        if idx_str.isdigit():
+            idx = int(idx_str)
+            if idx < len(data) and isinstance(data[idx], str):
+                print(f"ERROR: {data[idx][:800]}")
+    
+    if "lastNodeExecuted" in item:
+        idx_str = item["lastNodeExecuted"]
+        if idx_str.isdigit():
+            idx = int(idx_str)
+            if idx < len(data) and isinstance(data[idx], str):
+                print(f"LAST NODE: {data[idx][:300]}")
 
-for i, s in enumerate(strings):
-    if "SyntaxError" in s or "syntax" in s.lower():
-        print(f"--- String[{i}] (len={len(s)}) ---")
-        print(s[:1000])
-        # Show next few strings for context
-        for j in range(i+1, min(i+5, len(strings))):
-            ctx = strings[j]
-            if len(ctx) > 10:
-                print(f"--- String[{j}] (len={len(ctx)}) ---")
-                print(ctx[:500])
-        break
+# Check ALL dict items
+for i, item in enumerate(data):
+    if not isinstance(item, dict):
+        continue
+    for k, v in item.items():
+        print(f"[{i}] {k}: {repr(v)[:100]}")
 
 db.close()
