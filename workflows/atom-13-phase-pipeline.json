@@ -1084,6 +1084,11 @@
             "node": "Phase 6 - Extract Files",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Phase 7 - Prepare Prompt",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -1093,11 +1098,6 @@
         [
           {
             "node": "Phase 6 - Save Files",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Phase 7 - Prepare Prompt",
             "type": "main",
             "index": 0
           }
