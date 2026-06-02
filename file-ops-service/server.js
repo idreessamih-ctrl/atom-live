@@ -1,4 +1,5 @@
 const http = require('http');
+const https = require('https');
 const { execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -33,24 +34,76 @@ const server = http.createServer((req, res) => {
         const { projectName, githubToken, repoName } = data;
         const projectDir = path.join(BASE_DIR, projectName);
         fs.mkdirSync(projectDir, { recursive: true });
-        const cmds = [
-          `cd ${projectDir}`,
-          'git init',
-          'git add -A',
-          'git config user.email "agy@atom.ide"',
-          'git config user.name "AGY Builder"',
-          `git commit -m "Generated project: ${projectName}"`,
-          `git remote add origin https://${githubToken}@github.com/idreessamih-ctrl/${repoName}.git 2>/dev/null || git remote set-url origin https://${githubToken}@github.com/idreessamih-ctrl/${repoName}.git`,
-          'git branch -M master',
-          'git push -u origin master --force'
-        ];
-        const output = execSync(cmds.join(' && '), { encoding: 'utf8', timeout: 30000, shell: '/bin/bash' });
-        res.end(JSON.stringify({ ok: true, output }));
+
+        // Call GitHub API to create the repo if it doesn't exist
+        const postData = JSON.stringify({
+          name: repoName,
+          private: true,
+          auto_init: false
+        });
+
+        const options = {
+          hostname: 'api.github.com',
+          port: 443,
+          path: '/user/repos',
+          method: 'POST',
+          headers: {
+            'Authorization': `token ${githubToken}`,
+            'Content-Type': 'application/json',
+            'User-Agent': 'Node-https-Client',
+            'Content-Length': Buffer.byteLength(postData)
+          }
+        };
+
+        const apiReq = https.request(options, (apiRes) => {
+          let apiData = '';
+          apiRes.on('data', chunk => apiData += chunk);
+          apiRes.on('end', () => {
+            console.log(`GitHub API response code: ${apiRes.statusCode}`);
+            runGitPush();
+          });
+        });
+
+        apiReq.on('error', (e) => {
+          console.error(`GitHub API request failed: ${e.message}`);
+          runGitPush();
+        });
+
+        apiReq.write(postData);
+        apiReq.end();
+
+        function runGitPush() {
+          const cmds = [
+            `cd ${projectDir}`,
+            'git init',
+            'git add -A',
+            'git config user.email "agy@atom.ide"',
+            'git config user.name "AGY Builder"',
+            `git commit -m "Generated project: ${projectName}"`,
+            `git remote add origin https://${githubToken}@github.com/idreessamih-ctrl/${repoName}.git 2>/dev/null || git remote set-url origin https://${githubToken}@github.com/idreessamih-ctrl/${repoName}.git`,
+            'git branch -M master',
+            'git push -u origin master --force'
+          ];
+          try {
+            const output = execSync(cmds.join(' && '), { encoding: 'utf8', timeout: 30000, shell: '/bin/bash' });
+            res.end(JSON.stringify({ ok: true, output }));
+          } catch (err) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: err.stderr || err.message }));
+          }
+        }
       }
       else if (req.url === '/compile-check' && req.method === 'POST') {
         // data: { projectName }
         const { projectName } = data;
         const projectDir = path.join(BASE_DIR, projectName);
+
+        const tsconfigPath = path.join(projectDir, 'tsconfig.json');
+        if (!fs.existsSync(tsconfigPath)) {
+          res.end(JSON.stringify({ ok: true, message: 'No TypeScript config — skipping' }));
+          return;
+        }
+
         let result;
         try {
           execSync('npm install', { cwd: projectDir, timeout: 60000, encoding: 'utf8', shell: '/bin/bash' });
