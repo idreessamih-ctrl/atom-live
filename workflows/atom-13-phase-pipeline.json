@@ -180,7 +180,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Phase 4: Callback POST to Orchestrator\nconst data = $input.first().json;\nconst repoName = data.repoName || 'generated-project';\nconst callbackUrl = data.callbackUrl;\nconst apiKey = data.apiKey;\nconst workflowId = data.workflowId;\nconst phaseNumber = data.phaseNumber;\nconst phaseName = data.phaseName;\n\nconst llmResponse = data.llmResponse;\nconst error = data.error;\nconst choices = llmResponse ? llmResponse.choices : null;\nconst phaseOutput = data.phaseOutput;\n\nlet status = \"completed\";\nlet output = \"\";\n\nif (error || !choices || choices.length === 0) {\n  status = \"failed\";\n  output = JSON.stringify({ error: error || \"LLM request failed or returned empty choices\" });\n} else {\n  output = JSON.stringify({ result: choices[0].message.content });\n}\n\nconst response = await this.helpers.httpRequest({\n  method: \"POST\",\n  url: callbackUrl,\n  headers: {\n    \"Content-Type\": \"application/json\",\n    \"Authorization\": \"Bearer atom-secret-key\"\n  },\n  body: {\n    repoName: repoName,\n    workflowId: workflowId,\n    phaseNumber: phaseNumber,\n    phaseNum: phaseNumber,\n    phaseName: phaseName,\n    status: status,\n    output: output,\n    idea: data.idea,\n    apiKey: apiKey,\n    model: data.model\n  },\n  json: true\n});\n\n// Pass all metadata to next phase\nconst outputItem = {\n  callbackResponse: response,\n  idea: data.idea,\n  apiKey: data.apiKey,\n  model: data.model,\n  callbackUrl: data.callbackUrl,\n  workflowId: data.workflowId,\n  lastPhaseNumber: phaseNumber,\n  lastPhaseName: phaseName,\n  lastPhaseStatus: status,\n  lastPhaseOutput: output\n};\n\nreturn [ { json: outputItem } ];"
+        "jsCode": "// Phase 4: Callback POST to Orchestrator\nconst data = $input.first().json;\nconst repoName = data.repoName || 'generated-project';\nconst callbackUrl = data.callbackUrl;\nconst apiKey = data.apiKey;\nconst workflowId = data.workflowId;\nconst phaseNumber = data.phaseNumber;\nconst phaseName = data.phaseName;\n\nconst llmResponse = data.llmResponse;\nconst error = data.error;\nconst choices = llmResponse ? llmResponse.choices : null;\nconst phaseOutput = data.phaseOutput;\n\nlet status = \"completed\";\nlet output = \"\";\n\nif (error || !choices || choices.length === 0) {\n  status = \"failed\";\n  output = JSON.stringify({ error: error || \"LLM request failed or returned empty choices\" });\n} else {\n  output = JSON.stringify({ result: choices[0].message.content });\n}\n\nconst response = await this.helpers.httpRequest({\n  method: \"POST\",\n  url: callbackUrl,\n  headers: {\n    \"Content-Type\": \"application/json\",\n    \"Authorization\": \"Bearer atom-secret-key\"\n  },\n  body: {\n    repoName: repoName,\n    workflowId: workflowId,\n    phaseNumber: phaseNumber,\n    phaseNum: phaseNumber,\n    phaseName: phaseName,\n    status: status,\n    output: output,\n    idea: data.idea,\n    apiKey: apiKey,\n    model: data.model\n  },\n  json: true\n});\n\n// Pass all metadata to next phase\nconst outputItem = {\n  ...data,\n  callbackResponse: response,\n  idea: data.idea,\n  apiKey: data.apiKey,\n  model: data.model,\n  callbackUrl: data.callbackUrl,\n  workflowId: data.workflowId,\n  lastPhaseNumber: phaseNumber,\n  lastPhaseName: phaseName,\n  lastPhaseStatus: status,\n  lastPhaseOutput: output\n};\n\nreturn [ { json: outputItem } ];"
       },
       "id": "phase-4-callback",
       "name": "Phase 4 - Callback",
@@ -550,7 +550,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Phase 13: Final Callback POST to Orchestrator\nconst data = $input.first().json;\nconst callbackUrl = data.callbackUrl || 'http://api:3001/api/orchestrator/n8n/run-phase';\nconst workflowId = data.workflowId || 'unknown';\n\nlet response = { success: true };\n\nif (callbackUrl && workflowId && workflowId !== 'unknown') {\n  try {\n    response = await this.helpers.httpRequest({\n      method: \"POST\",\n      url: callbackUrl,\n      headers: {\n        \"Content-Type\": \"application/json\",\n        \"Authorization\": \"Bearer atom-secret-key\"\n      },\n      body: {\n        workflowId: workflowId,\n        phaseNumber: 13,\n        phaseNum: 13,\n        phaseName: 'Self-Verification',\n        status: \"completed\",\n        output: JSON.stringify({ result: \"Pipeline complete \u2014 all 13 phases executed\" })\n      },\n      json: true\n    });\n  } catch (error) {\n    response = { success: false, error: error.message };\n  }\n}\n\nreturn response;"
+        "jsCode": "// Phase 13: Final Callback POST to Orchestrator\nconst data = $input.first().json;\nconst callbackUrl = data.callbackUrl || 'http://api:3001/api/orchestrator/n8n/run-phase';\nconst workflowId = data.workflowId || 'unknown';\n\nlet response = { success: true };\n\nif (callbackUrl && workflowId && workflowId !== 'unknown') {\n  try {\n    response = await this.helpers.httpRequest({\n      method: \"POST\",\n      url: callbackUrl,\n      headers: {\n        \"Content-Type\": \"application/json\",\n        \"Authorization\": \"Bearer atom-secret-key\"\n      },\n      body: {\n        workflowId: workflowId,\n        phaseNumber: 13,\n        phaseNum: 13,\n        phaseName: 'Self-Verification',\n        status: \"completed\",\n        output: JSON.stringify({ result: \"Pipeline complete \u2014 all 13 phases executed\" })\n      },\n      json: true\n    });\n  } catch (error) {\n    response = { success: false, error: error.message };\n  }\n}\n\nreturn {\n  ...data,\n  callbackResponse: response\n};"
       },
       "id": "phase-13-callback",
       "name": "Phase 13 - Callback",
@@ -582,7 +582,7 @@
         "url": "http://172.17.0.1:3099/list-files",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "{\n  \"projectName\": \"={{ $json.idea.replace(/[^a-z0-9-]/gi, '-').toLowerCase() }}\"\n}",
+        "jsonBody": "={{ { \"projectName\": $json.projectName } }}",
         "options": {
           "putResponseInField": "listResult"
         }
@@ -611,19 +611,12 @@
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "http://172.17.0.1:3099/save-files",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ { \"projectName\": $json.idea.replace(/[^a-z0-9-]/gi,\"-\").toLowerCase(), \"files\": $json.extractedFiles } }}",
-        "options": {
-          "putResponseInField": "saveResult"
-        }
+        "jsCode": "const data = $input.first().json;\nconst files = data.extractedFiles || [];\nconst projectName = data.projectName || (data.idea || 'generated-project').replace(/[^a-z0-9-]/gi, '-').toLowerCase();\nconst response = await this.helpers.httpRequest({\n  method: 'POST',\n  url: 'http://172.17.0.1:3099/save-files',\n  headers: { 'Content-Type': 'application/json' },\n  body: { projectName, files },\n  json: true\n});\nreturn { ...data, saveResult: response };"
       },
       "id": "phase-6-save-files",
       "name": "Phase 6 - Save Files",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         4950,
         300
@@ -631,19 +624,12 @@
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "http://172.17.0.1:3099/git-push",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "{\n  \"projectName\": \"={{ $json.idea.replace(/[^a-z0-9-]/gi,'-').toLowerCase() }}\",\n  \"githubToken\": \"={{ $json.githubToken }}\",\n  \"repoName\": \"={{ $json.repoName }}\"\n}",
-        "options": {
-          "putResponseInField": "gitPushResult"
-        }
+        "jsCode": "const data = $input.first().json;\nconst projectName = data.projectName || (data.idea || 'generated-project').replace(/[^a-z0-9-]/gi, '-').toLowerCase();\nconst response = await this.helpers.httpRequest({\n  method: 'POST',\n  url: 'http://172.17.0.1:3099/git-push',\n  headers: { 'Content-Type': 'application/json' },\n  body: {\n    projectName,\n    githubToken: data.githubToken || '',\n    repoName: data.repoName || projectName\n  },\n  json: true\n});\nreturn { ...data, gitPushResult: response };"
       },
       "id": "phase-11-git-push",
       "name": "Phase 11 - Git Push",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         3200,
         300
@@ -651,22 +637,67 @@
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "http://172.17.0.1:3099/compile-check",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "{\n  \"projectName\": \"={{ $json.idea.replace(/[^a-z0-9-]/gi,'-').toLowerCase() }}\"\n}",
-        "options": {
-          "putResponseInField": "compileResult"
-        }
+        "jsCode": "const data = $input.first().json;\nconst projectName = data.projectName || (data.idea || 'generated-project').replace(/[^a-z0-9-]/gi, '-').toLowerCase();\nconst response = await this.helpers.httpRequest({\n  method: 'POST',\n  url: 'http://172.17.0.1:3099/compile-check',\n  headers: { 'Content-Type': 'application/json' },\n  body: { projectName },\n  json: true\n});\nreturn { ...data, compileResult: response };"
       },
       "id": "phase-13-compile-check",
       "name": "Phase 13 - Compile Check",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         3800,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst idea = data.idea || '';\nconst projectName = idea.replace(/[^a-z0-9-]/gi, '-').toLowerCase();\nreturn {\n  ...data,\n  projectName: projectName\n};"
+      },
+      "id": "phase-4-clean-input",
+      "name": "Phase 4 - Clean Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst idea = data.idea || '';\nconst projectName = idea.replace(/[^a-z0-9-]/gi, '-').toLowerCase();\nreturn {\n  ...data,\n  projectName: projectName\n};"
+      },
+      "id": "phase-6-clean-input",
+      "name": "Phase 6 - Clean Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4875,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst idea = data.idea || '';\nconst projectName = idea.replace(/[^a-z0-9-]/gi, '-').toLowerCase();\nconst githubToken = data.githubToken || '';\nconst repoName = data.repoName || '';\nreturn {\n  ...data,\n  projectName: projectName,\n  githubToken: githubToken,\n  repoName: repoName\n};"
+      },
+      "id": "phase-11-clean-input",
+      "name": "Phase 11 - Clean Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3200,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst idea = data.idea || '';\nconst projectName = idea.replace(/[^a-z0-9-]/gi, '-').toLowerCase();\nreturn {\n  ...data,\n  projectName: projectName\n};"
+      },
+      "id": "phase-13-clean-input",
+      "name": "Phase 13 - Clean Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3800,
+        150
       ]
     }
   ],
@@ -1049,7 +1080,7 @@
       "main": [
         [
           {
-            "node": "Phase 4 - List Files",
+            "node": "Phase 4 - Clean Input",
             "type": "main",
             "index": 0
           },
@@ -1097,7 +1128,7 @@
       "main": [
         [
           {
-            "node": "Phase 6 - Save Files",
+            "node": "Phase 6 - Clean Input",
             "type": "main",
             "index": 0
           }
@@ -1113,7 +1144,7 @@
       "main": [
         [
           {
-            "node": "Phase 11 - Git Push",
+            "node": "Phase 11 - Clean Input",
             "type": "main",
             "index": 0
           },
@@ -1145,7 +1176,7 @@
       "main": [
         [
           {
-            "node": "Phase 13 - Compile Check",
+            "node": "Phase 13 - Clean Input",
             "type": "main",
             "index": 0
           }
@@ -1155,6 +1186,50 @@
     "Phase 13 - Compile Check": {
       "main": [
         []
+      ]
+    },
+    "Phase 4 - Clean Input": {
+      "main": [
+        [
+          {
+            "node": "Phase 4 - List Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Phase 6 - Clean Input": {
+      "main": [
+        [
+          {
+            "node": "Phase 6 - Save Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Phase 11 - Clean Input": {
+      "main": [
+        [
+          {
+            "node": "Phase 11 - Git Push",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Phase 13 - Clean Input": {
+      "main": [
+        [
+          {
+            "node": "Phase 13 - Compile Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     }
   },
