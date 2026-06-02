@@ -74,19 +74,10 @@ const server = http.createServer((req, res) => {
         apiReq.end();
 
         function runGitPush() {
-          const cmds = [
-            `cd ${projectDir}`,
-            'git init',
-            'git add -A',
-            'git config user.email "agy@atom.ide"',
-            'git config user.name "AGY Builder"',
-            `git commit -m "Generated project: ${projectName}"`,
-            `git remote add origin https://${effectiveToken}@github.com/idreessamih-ctrl/${repoName}.git 2>/dev/null || git remote set-url origin https://${effectiveToken}@github.com/idreessamih-ctrl/${repoName}.git`,
-            'git branch -M master',
-            'git push -u origin master --force'
-          ];
           try {
-            const output = execSync(cmds.join(' && '), { encoding: 'utf8', timeout: 30000, shell: '/bin/bash' });
+            execSync(`cd ${projectDir} && git init && git add -A && git config user.email "agy@atom.ide" && git config user.name "AGY Builder" && git commit -m "Generated project: ${projectName}"`, { encoding: 'utf8', timeout: 30000, shell: '/bin/bash' });
+            execSync(`cd ${projectDir} && git remote add origin https://${effectiveToken}@github.com/idreessamih-ctrl/${repoName}.git 2>/dev/null || git remote set-url origin https://${effectiveToken}@github.com/idreessamih-ctrl/${repoName}.git`, { encoding: 'utf8', timeout: 10000, shell: '/bin/bash' });
+            const output = execSync(`cd ${projectDir} && git branch -M master && git push -u origin master --force`, { encoding: 'utf8', timeout: 30000, shell: '/bin/bash' });
             res.end(JSON.stringify({ ok: true, output }));
           } catch (err) {
             res.statusCode = 500;
