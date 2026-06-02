@@ -579,7 +579,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:3099/list-files",
+        "url": "http://172.17.0.1:3099/list-files",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "{\n  \"projectName\": \"={{ $json.idea.replace(/[^a-z0-9-]/gi, '-').toLowerCase() }}\"\n}",
@@ -612,7 +612,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:3099/save-files",
+        "url": "http://172.17.0.1:3099/save-files",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "{\n  \"projectName\": \"={{ $json.idea.replace(/[^a-z0-9-]/gi,'-').toLowerCase() }}\",\n  \"files\": \"={{ $json.extractedFiles }}\"\n}",
@@ -632,7 +632,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:3099/git-push",
+        "url": "http://172.17.0.1:3099/git-push",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "{\n  \"projectName\": \"={{ $json.idea.replace(/[^a-z0-9-]/gi,'-').toLowerCase() }}\",\n  \"githubToken\": \"={{ $json.githubToken }}\",\n  \"repoName\": \"={{ $json.repoName }}\"\n}",
@@ -652,7 +652,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:3099/compile-check",
+        "url": "http://172.17.0.1:3099/compile-check",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "{\n  \"projectName\": \"={{ $json.idea.replace(/[^a-z0-9-]/gi,'-').toLowerCase() }}\"\n}",
@@ -1052,19 +1052,18 @@
             "node": "Phase 4 - List Files",
             "type": "main",
             "index": 0
-          }
-        ]
-      ]
-    },
-    "Phase 4 - List Files": {
-      "main": [
-        [
+          },
           {
             "node": "Phase 5 - Prepare Prompt",
             "type": "main",
             "index": 0
           }
         ]
+      ]
+    },
+    "Phase 4 - List Files": {
+      "main": [
+        []
       ]
     },
     "Phase 6 - Call LLM": {
@@ -1096,19 +1095,18 @@
             "node": "Phase 6 - Save Files",
             "type": "main",
             "index": 0
-          }
-        ]
-      ]
-    },
-    "Phase 6 - Save Files": {
-      "main": [
-        [
+          },
           {
             "node": "Phase 7 - Prepare Prompt",
             "type": "main",
             "index": 0
           }
         ]
+      ]
+    },
+    "Phase 6 - Save Files": {
+      "main": [
+        []
       ]
     },
     "Phase 11 - Callback": {
@@ -1118,19 +1116,18 @@
             "node": "Phase 11 - Git Push",
             "type": "main",
             "index": 0
-          }
-        ]
-      ]
-    },
-    "Phase 11 - Git Push": {
-      "main": [
-        [
+          },
           {
             "node": "Phase 12 - Prepare Prompt",
             "type": "main",
             "index": 0
           }
         ]
+      ]
+    },
+    "Phase 11 - Git Push": {
+      "main": [
+        []
       ]
     },
     "Phase 13 - Prepare Prompt": {
