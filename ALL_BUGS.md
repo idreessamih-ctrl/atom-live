@@ -77,6 +77,38 @@
 
 ---
 
+## BUG 10: Infinite Evaluation Loop / Freeze on Structured Spec Files
+**Status**: ✅ FIXED (Process rule, M25)
+**Symptom**: Agent freezes, analyzes endlessly, or loops when choosing between design options A, B, C, D.
+**Root cause**: Structured specs with complex tables/formal sections cause cognitive overload and analysis paralysis.
+**Fix**: Use conversational human-style prompts (Vibe Coding). Design decisions must be explicitly picked by a human or external orchestrator, providing direct build instructions to the agent.
+
+---
+
+## BUG 11: Execute Command Nodes Deprecated & Removed in n8n v2.22.5
+**Status**: ✅ FIXED (M25)
+**Symptom**: Pipeline import crashes with unrecognized node type errors.
+**Root cause**: n8n v2.22.5 and above completely disabled/removed Execute Command nodes.
+**Fix**: Use HTTP Request nodes calling the **File Ops Service** on port 3099 or Code nodes. Never use Execute Command.
+
+---
+
+## BUG 12: Empty Log Redirection / Fake Shell Redirects
+**Status**: ✅ FIXED (M25)
+**Symptom**: Standard shell redirects like `> /tmp/log.txt 2>&1` produce empty or missing files.
+**Root cause**: The agent CLI redirects its own stdout/stderr to `/root/.gemini/antigravity-cli/log/cli-*.log`.
+**Fix**: Real logs live in the gemini log directory; do not rely on local file redirects.
+
+---
+
+## BUG 13: Exiting Session Without Committing / Dirty Repo
+**Status**: ✅ FIXED (M25)
+**Symptom**: Agent writes all files correctly but exits the session without committing/pushing.
+**Root cause**: Missing explicit execution of the git commit/push flow before terminating.
+**Fix**: Explicitly run `git add -A && git commit -m '...' && git push` at the very end of the work phase.
+
+---
+
 ## THE POST-IMPORT CHECKLIST (for AGY)
 After EVERY `n8n import:workflow`:
 1. Fix activeVersionId → set to current versionId

@@ -80,6 +80,10 @@ Examples: `M1: scaffold API server with Express + pg`, `M10: fix n8n import — 
 origin = https://<token>@github.com/idreessamih-ctrl/atom-n8n.git
 ```
 
+### ⚠️ Commit Diligence
+- **Failure**: Agent sometimes writes all files correctly but exits without committing or pushing.
+- **Rule**: Do not exit the workspace without completing `git add -A && git commit -m "..." && git push`. Always commit and push before exiting.
+
 ---
 
 ## 4. DOCKER RULES
@@ -144,6 +148,16 @@ origin = https://<token>@github.com/idreessamih-ctrl/atom-n8n.git
 - **❌ NEVER assume `localhost` resolves to the right container**
 - **✅ Use Docker service names**: `db`, `redis`, `n8n` — not `localhost`
 
+### Design Decision Paralysis (Option Picking Loops)
+- **❌ NEVER ask the agent to pick between options A, B, C, or D.** The agent loops forever evaluating options and freezes up.
+- **✅ The Fix**: An orchestrator or human must pick the approach and provide direct, explicit build instructions.
+- **Rule**: If faced with design choices, do not try to choose. Request direct build instructions.
+
+### Shell Redirects Are Fake
+- **❌ DO NOT rely on command-line shell redirects like `> /tmp/log.txt 2>&1` to capture output.**
+- **Why**: When launched, the agent redirects its own stdout/stderr to `/root/.gemini/antigravity-cli/log/cli-*.log`, leaving the shell redirect file empty.
+- **✅ The Fix**: Real logs live in the gemini log directory. Use these files if stdout is missing.
+
 ---
 
 ## 6. NAMING & NAMESPACE
@@ -178,6 +192,10 @@ Each build phase spec must include:
 - [ ] Read `AGENTS.md` for project conventions
 - [ ] Check `docker-compose.yml` for port/config conflicts
 - [ ] Read existing files before modifying
+
+### ⚠️ Note on Instruction Delivery: Vibe Coding Works!
+- **❌ AVOID complex, overly structured spec files with huge markdown tables and formal sections.** These cause the agent to freeze up, over-analyze, and loop forever without actually writing code.
+- **✅ USE conversational, human-style prompts.** Conversational instructions are highly effective and get direct results. Vibe coding works!
 
 ## 8. N8N WORKFLOW EXPRESSION RULES (M12)
 
@@ -235,12 +253,9 @@ n8n runs JavaScript Code nodes in a sandboxed VM (`isolated-vm`). Node.js built-
 ```
 **The ONLY available module is `this.helpers.httpRequest()`** for HTTP calls.
 
-### ✅ File I/O → Use Execute Command nodes
-When you need to read/write files, run git, or compile TypeScript, use **Execute Command** nodes:
-```bash
-# Execute Command nodes have FULL Node.js, Python, bash, git, npm, npx
-cd /home/node/projects && npm install && npx tsc --noEmit
-```
+### ❌ File I/O → Execute Command nodes are DEAD!
+- **NEVER use Execute Command nodes** to write files, run git, or compile TypeScript inside n8n.
+- **✅ Solution**: Use **HTTP Request nodes** to call the new **File Ops Service** on port 3099.
 
 ### ✅ HTTP calls in Code nodes → Use helpers
 ```js
@@ -253,7 +268,7 @@ const res = await this.helpers.httpRequest({
 ```
 
 ### The M17 Lesson
-AGY's M15 spec told it to use `require('fs')` in Code nodes → **this was WRONG**. Any spec that uses `require()` in n8n Code nodes is invalid. Execute Command nodes are the correct place for file I/O, compilers, and git.
+AGY's M15 spec told it to use `require('fs')` in Code nodes → **this was WRONG**. Any spec that uses `require()` in n8n Code nodes is invalid. Since Execute Command nodes are also dead in newer n8n versions, the only way to do File I/O and operations now is using the File Ops Service on port 3099.
 
 ---
 
@@ -265,9 +280,9 @@ When a Code node has two output wires (main[0] and main[1]):
 - `main[1]` never receives data → n8n waits forever → **pipeline hangs**
 - The multi-array return `return [[{...}], [{...}]]` may crash n8n's sandbox
 
-### ✅ Solution: Rewire as Execute Command parallel branch
+### ✅ Solution: Rewire as HTTP Request parallel branch
 Instead of hacking Code node multi-output:
-1. Use an **Execute Command** node as the parallel branch
+1. Use an **HTTP Request** node (calling the File Ops Service) as the parallel branch
 2. Wire it **directly** from the preceding Call LLM node (NOT from the Code node)
 3. Both branches independently receive the LLM output
 4. No Code node needs to output to two wires
@@ -275,7 +290,7 @@ Instead of hacking Code node multi-output:
 ```
 CORRECT (M18 fix):
   Phase 4 - Call LLM ──→ Phase 4 - Callback (Code node, main[0])
-                    └──→ Phase 4 - Project Map (Execute Command, parallel branch)
+                    └──→ Phase 4 - Project Map (HTTP Request, parallel branch)
 
 WRONG (what AGY built, what hangs):
   Phase 4 - Call LLM → Phase 4 - Callback ──main[0]──→ Phase 5
@@ -288,43 +303,12 @@ If a spec tells AGY to wire two outputs from a single Code node, AGY must use th
 
 ---
 
-## 11. EXECUTE COMMAND NODE PASSTHROUGH (M17)
+## 11. LEGACY: EXECUTE COMMAND NODE PASSTHROUGH (M17)
 
-### ❌ Execute Command nodes do NOT auto-passthrough
-Unlike Code nodes (which merge `$input` data), Execute Command nodes only output their **own stdout**. Upstream data (callbackUrl, apiKey, idea, model, workflowId) is LOST to downstream nodes.
-
-### ✅ Must merge stdin with results
-Every Execute Command must:
-1. Read the input JSON from **stdin**
-2. Do its work
-3. **Merge results back into the original input** JSON
-4. Output the **merged** JSON
-
-```python
-# Template for all Execute Command nodes
-import json, sys
-
-# 1. READ stdin (upstream data)
-data = json.load(sys.stdin)
-
-# 2. DO WORK
-# ... file extraction, git push, compilation ...
-
-# 3. MERGE results back in
-data['filesWritten'] = count
-data['verificationResult'] = result
-
-# 4. OUTPUT merged JSON
-print(json.dumps(data))
-```
-
-
-### Verification checklist for every Execute Command node:
-- [ ] Reads stdin JSON
-- [ ] Preserves all upstream fields (callbackUrl, apiKey, idea, model, workflowId)
-- [ ] Adds its own output fields
-- [ ] Prints merged JSON to stdout
-- [ ] Downstream nodes can still access `$input.first().json.callbackUrl`
+> [!WARNING]
+> Execute Command nodes are completely dead and disabled in n8n v2.22.5.
+> All pipeline file, git, and compilation operations are now handled via HTTP Request nodes calling the **File Ops Service** on port 3099.
+> This section is kept for historical context only.
 
 ---
 
@@ -332,12 +316,11 @@ print(json.dumps(data))
 
 These are NOT workflow bugs. They are n8n runtime/setup bugs that AGY will encounter when deploying. Documented so AGY can self-heal them.
 
-### 12.1 Execute Command node DEPRECATED in n8n v2.22.5
+### 12.1 Execute Command node DEPRECATED & REMOVED in n8n v2.22.5
 
 **Symptom**: `"Unrecognized node type: n8n-nodes-base.executeCommand"` on import
-**Root cause**: n8n removed this node in v2.x. The files exist on disk but the node is disabled.
-**Fix**: Remove ALL Execute Command nodes from the workflow. Functionality must use Code nodes or be deferred.
-**Never**: Build new workflows with Execute Command nodes on n8n v2.x.
+**Root cause**: n8n completely removed this node in v2.22.5.
+**Fix**: NEVER use Execute Command nodes. Replaced entirely by HTTP Request nodes calling the File Ops Service on port 3099, or Code nodes for simple sandboxed tasks.
 
 ### 12.2 Webhook 404 after import — missing activeVersionId
 
@@ -432,3 +415,21 @@ After EVERY `n8n import:workflow`, run these steps:
 6. `docker restart atom_n8n`
 7. Wait 15 seconds
 8. `curl -X POST http://109.199.106.147:5678/webhook/atom-pipeline ...` → expect `{"status":"accepted"}`
+
+---
+
+## 13. FILE OPS SERVICE (PORT 3099)
+
+To perform file operations, git commands, and compilation checks without using Execute Command nodes inside n8n, a dedicated **file-ops service** runs on the host at port **3099**.
+
+### Details
+- **Path to service code**: `/opt/data/atom-live/file-ops-service/server.js`
+- **Endpoints**:
+  - `POST /save-files`: To save files to the filesystem.
+  - `POST /git-push`: To run git add/commit/push operations.
+  - `POST /compile-check`: To trigger a compilation check (e.g. `tsc --noEmit`).
+  - `GET /list-files`: To list files in the project.
+
+### Pipeline Architecture
+- All file, git, and compile operations in the n8n pipeline must be executed via **HTTP Request nodes** invoking this service on port 3099.
+- **NEVER** attempt to run shell scripts, git commands, or write files directly inside n8n itself.
