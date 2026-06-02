@@ -318,9 +318,117 @@ data['verificationResult'] = result
 print(json.dumps(data))
 ```
 
+
 ### Verification checklist for every Execute Command node:
 - [ ] Reads stdin JSON
 - [ ] Preserves all upstream fields (callbackUrl, apiKey, idea, model, workflowId)
 - [ ] Adds its own output fields
 - [ ] Prints merged JSON to stdout
 - [ ] Downstream nodes can still access `$input.first().json.callbackUrl`
+
+---
+
+## 12. N8N OPERATIONAL BUGS — M23/M24 Discoveries
+
+These are NOT workflow bugs. They are n8n runtime/setup bugs that AGY will encounter when deploying. Documented so AGY can self-heal them.
+
+### 12.1 Execute Command node DEPRECATED in n8n v2.22.5
+
+**Symptom**: `"Unrecognized node type: n8n-nodes-base.executeCommand"` on import
+**Root cause**: n8n removed this node in v2.x. The files exist on disk but the node is disabled.
+**Fix**: Remove ALL Execute Command nodes from the workflow. Functionality must use Code nodes or be deferred.
+**Never**: Build new workflows with Execute Command nodes on n8n v2.x.
+
+### 12.2 Webhook 404 after import — missing activeVersionId
+
+**Symptom**: Webhook returns `404 Not Found` or `"Active version not found"`
+**Root cause**: `workflow_entity.activeVersionId` is NULL after import. n8n requires this field to serve webhooks.
+**Fix** (Python, on HOST):
+```python
+import sqlite3
+db = sqlite3.connect("/var/lib/docker/volumes/atomn8n_n8n_data/_data/database.sqlite")
+wf_id = 'wf_3d0a70dbe279b99673'
+cur = db.execute("SELECT versionId FROM workflow_entity WHERE id = ?", (wf_id,))
+ver = cur.fetchone()[0]
+db.execute("UPDATE workflow_entity SET active = 1, activeVersionId = ? WHERE id = ?", (ver, wf_id))
+db.execute("UPDATE workflow_published_version SET publishedVersionId = ? WHERE workflowId = ?", (ver, wf_id))
+db.commit()
+# Then restart n8n
+```
+**Never**: Assume webhooks work after `n8n import:workflow`. Always fix the DB and restart.
+
+### 12.3 Webhook 404 — webhook_entity table empty
+
+**Symptom**: Webhook returns 404 even after activeVersionId fix
+**Root cause**: `webhook_entity` table has no rows. n8n's import sometimes fails to register webhooks when old nodes aren't recognized.
+**Fix**: Insert the webhook manually:
+```python
+db.execute("DELETE FROM webhook_entity WHERE workflowId = ?", (wf_id,))
+db.execute("INSERT INTO webhook_entity (workflowId, webhookPath, method, node, pathLength) VALUES (?, 'atom-pipeline', 'POST', 'Webhook: /atom-pipeline', 14)", (wf_id,))
+db.commit()
+```
+
+### 12.4 SQLITE_READONLY after docker cp
+
+**Symptom**: n8n crashes with `SQLITE_READONLY: attempt to write a readonly database`
+**Root cause**: `docker cp` sets file ownership to root, but n8n runs as node user (UID 1000).
+**Fix**: After ANY `docker cp` of the database:
+```bash
+chown 1000:1000 /var/lib/docker/volumes/atomn8n_n8n_data/_data/database.sqlite
+docker restart atom_n8n
+```
+**Never**: Edit the DB without fixing permissions. If n8n is running, stop it first.
+
+### 12.5 Network mismatch after container recreate
+
+**Symptom**: Container fails to start: `network atom_network not found`
+**Root cause**: The container was created with a custom network that doesn't exist. Use the docker-compose network.
+**Fix**: Use `--network atomn8n_default` when running manually, or use docker-compose.
+```bash
+docker run -d --name atom_n8n --network atomn8n_default -p 5678:5678 \
+  -v atomn8n_n8n_data:/home/node/.n8n \
+  -e N8N_HOST=109.199.106.147 -e N8N_PORT=5678 -e N8N_PROTOCOL=http \
+  -e WEBHOOK_URL=http://109.199.106.147:5678/ \
+  -e N8N_ENCRYPTION_KEY=atom-n8n-deepseek-2026-key-01 \
+  n8nio/n8n:latest
+```
+
+### 12.6 Shell pipe `INPUT=$(cat)` hangs on large input
+
+**Symptom**: Execute Command nodes never complete (even on n8n versions that support them)
+**Root cause**: Shell pipe `INPUT=$(cat)` can't handle large JSON from upstream LLM output (em dashes, unicode).
+**Fix**: Use Node.js scripts that read stdin properly with buffered JSON parsing:
+```javascript
+// Write to temp file, then execute
+cat << 'EOF' > /tmp/script.js
+let input = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => {
+  input += chunk;
+  try {
+    const data = JSON.parse(input);
+    process.stdin.pause();
+    executeLogic(data);
+  } catch (e) {}
+});
+function executeLogic(data) {
+  // ... work ...
+  console.log(JSON.stringify(data));
+  process.exit(0);
+}
+EOF
+node /tmp/script.js
+```
+**Never**: Use `INPUT=$(cat)` or shell pipes for JSON. Always use Node.js/Python with proper stdin buffering.
+
+### 12.7 The full post-import activation checklist
+
+After EVERY `n8n import:workflow`, run these steps:
+1. `docker cp ... atom_n8n:/tmp/workflow.json`
+2. `docker exec atom_n8n n8n import:workflow --input=/tmp/workflow.json`
+3. Fix `activeVersionId` in SQLite (see 12.2)
+4. Fix `webhook_entity` in SQLite (see 12.3)
+5. Fix DB permissions (see 12.4)
+6. `docker restart atom_n8n`
+7. Wait 15 seconds
+8. `curl -X POST http://109.199.106.147:5678/webhook/atom-pipeline ...` → expect `{"status":"accepted"}`
