@@ -1,0 +1,762 @@
+{
+  "version": 1,
+  "startData": {},
+  "resultData": {
+    "error": {
+      "level": "error",
+      "tags": {},
+      "description": null,
+      "message": "Unknown error ",
+      "stack": "Error: Unknown error \n    at throwExecutionError (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file+packages+nodes-base_@aws-sdk+credential-providers@3.808.0_asn1.js@5_8da18263ca0574b0db58d4fefd8173ce/node_modules/n8n-nodes-base/nodes/Code/throw-execution-error.ts:11:9)\n    at JsTaskRunnerSandbox.runCodeAllItems (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file+packages+nodes-base_@aws-sdk+credential-providers@3.808.0_asn1.js@5_8da18263ca0574b0db58d4fefd8173ce/node_modules/n8n-nodes-base/nodes/Code/JsTaskRunnerSandbox.ts:46:23)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at ExecuteContext.execute (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file+packages+nodes-base_@aws-sdk+credential-providers@3.808.0_asn1.js@5_8da18263ca0574b0db58d4fefd8173ce/node_modules/n8n-nodes-base/nodes/Code/Code.node.ts:210:8)\n    at WorkflowExecute.executeNode (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file+packages+core_@opentelemetry+api@1.9.0_@opentelemetry+exporter-trace-otlp_ab127feadfe58018bfc172b46ac66b6e/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:1053:9)\n    at WorkflowExecute.runNode (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file+packages+core_@opentelemetry+api@1.9.0_@opentelemetry+exporter-trace-otlp_ab127feadfe58018bfc172b46ac66b6e/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:1327:11)\n    at /usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file+packages+core_@opentelemetry+api@1.9.0_@opentelemetry+exporter-trace-otlp_ab127feadfe58018bfc172b46ac66b6e/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:1778:27\n    at /usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file+packages+core_@opentelemetry+api@1.9.0_@opentelemetry+exporter-trace-otlp_ab127feadfe58018bfc172b46ac66b6e/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:2426:11"
+    },
+    "runData": {
+      "Webhook: /atom-pipeline": [
+        {
+          "startTime": 1780374128255,
+          "executionIndex": 0,
+          "source": [],
+          "hints": [],
+          "executionTime": 1,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "headers": {
+                      "host": "localhost:5678",
+                      "user-agent": "curl/8.5.0",
+                      "accept": "*/*",
+                      "content-type": "application/json",
+                      "content-length": "226"
+                    },
+                    "params": {},
+                    "query": {},
+                    "body": {
+                      "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                      "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a"
+                    },
+                    "webhookUrl": "http://109.199.106.147:5678/webhook/atom-pipeline",
+                    "executionMode": "production"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Respond 200": [
+        {
+          "startTime": 1780374128268,
+          "executionIndex": 1,
+          "source": [
+            {
+              "previousNode": "Webhook: /atom-pipeline",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 4,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "headers": {
+                      "host": "localhost:5678",
+                      "user-agent": "curl/8.5.0",
+                      "accept": "*/*",
+                      "content-type": "application/json",
+                      "content-length": "226"
+                    },
+                    "params": {},
+                    "query": {},
+                    "body": {
+                      "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                      "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a"
+                    },
+                    "webhookUrl": "http://109.199.106.147:5678/webhook/atom-pipeline",
+                    "executionMode": "production"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 1 - Prepare Prompt": [
+        {
+          "startTime": 1780374128286,
+          "executionIndex": 2,
+          "source": [
+            {
+              "previousNode": "Respond 200",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 158,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 1,
+                    "phaseName": "Discovery",
+                    "memoryContext": "No memory context available.",
+                    "systemPrompt": "You are a Staff Product Manager & Domain Expert executing Phase 1: Discovery & Requirements.\n\nYour task is to generate a comprehensive Product Requirements Document (PRD) for the project described below.\n\nQUALITY GATES — Your output FAILS if:\n- Any 'any' types, unhandled promises, or missing error boundaries\n- Missing Executive Summary, User Personas, or Feature Matrix\n- No BDD Acceptance Criteria in Given-When-Then format\n- Output is generic boilerplate not tailored to the specific project\n\nREQUIRED SECTIONS:\n1. Executive Summary\n2. Target User Personas (at least 3)\n3. Feature Matrix with P0/P1/P2 priority levels\n4. Non-Functional Requirements (Scalability, Latency, Security, Compliance)\n5. Behavior-Driven Development (BDD) Acceptance Criteria — strictly Given-When-Then format\n\nOUTPUT FORMAT: Provide a professional, deeply detailed document. Be exhaustive — this is the foundation for all subsequent phases.\n\nPROJECT MEMORY CONTEXT:\nNo memory context available.",
+                    "userPrompt": "Project Idea: Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.\n\nPROJECT MEMORY CONTEXT:\nNo memory context available.\n\nExecute Phase 1 — Discovery & Requirements.\nGenerate the complete PRD as specified. Be thorough and project-specific."
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 1 - Call LLM": [
+        {
+          "startTime": 1780374128457,
+          "executionIndex": 3,
+          "source": [
+            {
+              "previousNode": "Phase 1 - Prepare Prompt",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 10862,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "llmResponse": null,
+                    "error": "Request failed with status code 401",
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 1,
+                    "phaseName": "Discovery"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 1 - Callback": [
+        {
+          "startTime": 1780374139335,
+          "executionIndex": 4,
+          "source": [
+            {
+              "previousNode": "Phase 1 - Call LLM",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 49,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "callbackResponse": {
+                      "action": "failed",
+                      "message": "Phase Discovery failed"
+                    },
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "lastPhaseNumber": 1,
+                    "lastPhaseName": "Discovery",
+                    "lastPhaseStatus": "failed",
+                    "lastPhaseOutput": "{\"error\":\"Request failed with status code 401\"}"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 2 - Prepare Prompt": [
+        {
+          "startTime": 1780374139393,
+          "executionIndex": 5,
+          "source": [
+            {
+              "previousNode": "Phase 1 - Callback",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 15,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 2,
+                    "phaseName": "Architecture",
+                    "systemPrompt": "You are a Principal Solutions Architect executing Phase 2: System Architecture & C4 Modeling.\n\nYour task is to design a scalable, fault-tolerant system architecture for the project, building on the Discovery phase output.\n\nQUALITY GATES — Output FAILS if:\n- No C4 Model diagrams (must include Context, Container, Component layers)\n- No discussion of microservices vs monolith bounded contexts\n- Missing API gateway constraints, caching strategy, or messaging patterns\n- Generic advice not tailored to the project\n\nREQUIRED SECTIONS:\n1. C4 Model — Context Diagram (system-level interactions)\n2. C4 Model — Container Diagram (applications, databases, services)\n3. C4 Model — Component Diagram (internal module structure)\n4. Bounded Contexts — define service boundaries, data ownership\n5. Messaging Strategy — Event-Driven/Pub-Sub, async patterns\n6. Caching Architecture — Redis/Memcached layers, invalidation strategies\n7. API Gateway — rate limiting, auth, routing constraints\n8. Idempotent Processing — exactly-once semantics where needed\n9. Technology Radar — Adopt, Trial, Assess, Hold recommendations\n\nOUTPUT FORMAT: Rich architectural documentation with specific diagrams and concrete recommendations.",
+                    "userPrompt": "Project Idea: Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.\n\nPrevious Phase Output (Discovery):\n\n{\"error\":\"Request failed with status code 401\"}\n\nExecute Phase 2 — Architecture. Build on the discovery work above. Design the complete system architecture."
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 2 - Call LLM": [
+        {
+          "startTime": 1780374139416,
+          "executionIndex": 6,
+          "source": [
+            {
+              "previousNode": "Phase 2 - Prepare Prompt",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 10879,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "llmResponse": null,
+                    "error": "Request failed with status code 401",
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 2,
+                    "phaseName": "Architecture"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 2 - Callback": [
+        {
+          "startTime": 1780374150318,
+          "executionIndex": 7,
+          "source": [
+            {
+              "previousNode": "Phase 2 - Call LLM",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 45,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "callbackResponse": {
+                      "action": "failed",
+                      "message": "Phase Architecture failed"
+                    },
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "lastPhaseNumber": 2,
+                    "lastPhaseName": "Architecture",
+                    "lastPhaseStatus": "failed",
+                    "lastPhaseOutput": "{\"error\":\"Request failed with status code 401\"}"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 3 - Prepare Prompt": [
+        {
+          "startTime": 1780374150383,
+          "executionIndex": 8,
+          "source": [
+            {
+              "previousNode": "Phase 2 - Callback",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 285,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 3,
+                    "phaseName": "Schema",
+                    "contradictions": {
+                      "error": "Request failed with status code 401"
+                    },
+                    "systemPrompt": "You are a Staff Database Architect executing Phase 3: Data Engineering & Persistence Strategy.\n\nYour task is to design a fully normalized database schema and comprehensive persistence strategy.\n\nQUALITY GATES — Output FAILS if:\n- Schema not normalized to 3NF\n- Missing indexing strategy for query-heavy paths\n- No Transaction Isolation level specifications\n- UUID primary keys not used (VARCHAR(36), never SERIAL/auto-increment)\n\nREQUIRED SECTIONS:\n1. Entity-Relationship Model — all tables with columns, types, constraints\n2. Complete DDL — CREATE TABLE statements with UUID primary keys, foreign keys, cascading rules\n3. Advanced Indexing Strategy — composite indexes, partial indexes, covering indexes\n4. Transaction Isolation Levels — per-operation isolation requirements\n5. Optimistic Concurrency Control — version columns, conflict resolution\n6. Data Lifecycle Management — retention, archiving, backup policies\n7. Point-in-Time Recovery (PITR) strategy\n8. Sharding/Partitioning strategy (if applicable for scale)\n\nCRITICAL: All primary keys MUST be UUID (VARCHAR(36)). Never use SERIAL/auto-increment. All foreign keys must reference UUID columns.",
+                    "userPrompt": "Project Idea: Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.\n\nPrevious Phase Outputs:\n\n{\"error\":\"Request failed with status code 401\"}\n\nExecute Phase 3 — Schema Design. Generate the complete database persistence strategy with DDL."
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 3 - Call LLM": [
+        {
+          "startTime": 1780374150680,
+          "executionIndex": 9,
+          "source": [
+            {
+              "previousNode": "Phase 3 - Prepare Prompt",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 10854,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "llmResponse": null,
+                    "error": "Request failed with status code 401",
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 3,
+                    "phaseName": "Schema"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 3 - Callback": [
+        {
+          "startTime": 1780374161546,
+          "executionIndex": 10,
+          "source": [
+            {
+              "previousNode": "Phase 3 - Call LLM",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 49,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "callbackResponse": {
+                      "action": "failed",
+                      "message": "Phase Schema failed"
+                    },
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "lastPhaseNumber": 3,
+                    "lastPhaseName": "Schema",
+                    "lastPhaseStatus": "failed",
+                    "lastPhaseOutput": "{\"error\":\"Request failed with status code 401\"}"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 4 - Prepare Prompt": [
+        {
+          "startTime": 1780374161618,
+          "executionIndex": 11,
+          "source": [
+            {
+              "previousNode": "Phase 3 - Callback",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 16,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 4,
+                    "phaseName": "API-Routes",
+                    "systemPrompt": "You are a Senior API Architect executing Phase 4: API Routes & Middleware Design.\n\nYour task is to design the complete REST API surface and middleware architecture.\n\nQUALITY GATES — Output FAILS if:\n- Missing OpenAPI 3.0 specifications\n- No authentication/authorization middleware design\n- Missing rate limiting, CORS, and error handling patterns\n- Routes not aligned with the database schema from Phase 3\n\nREQUIRED SECTIONS:\n1. Complete REST API route definitions — all endpoints with methods, paths, request/response schemas\n2. OpenAPI 3.0 specification for the entire API surface\n3. Middleware Architecture — auth (JWT/Bearer), rate limiting, CORS, error handling, validation\n4. Request/Response schemas using Zod or JSON Schema\n5. API versioning strategy\n6. Pagination, filtering, sorting conventions\n7. Error response format (consistent across all endpoints)\n8. Rate limiting tiers and quotas\n\nIMPORTANT: Match route resources to the entities defined in Phase 3 Schema. Each entity should have corresponding CRUD routes.",
+                    "userPrompt": "Project Idea: Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.\n\nPrevious Phase Outputs:\n\n{\"error\":\"Request failed with status code 401\"}\n\nExecute Phase 4 — API Routes. Design the complete API surface based on the schema above."
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 4 - Call LLM": [
+        {
+          "startTime": 1780374161662,
+          "executionIndex": 12,
+          "source": [
+            {
+              "previousNode": "Phase 4 - Prepare Prompt",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 10855,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "llmResponse": null,
+                    "error": "Request failed with status code 401",
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 4,
+                    "phaseName": "API-Routes"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 4 - Callback": [
+        {
+          "startTime": 1780374172524,
+          "executionIndex": 13,
+          "source": [
+            {
+              "previousNode": "Phase 4 - Call LLM",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 35,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "callbackResponse": {
+                      "action": "failed",
+                      "message": "Phase API-Routes failed"
+                    },
+                    "idea": "Build a todo app with React frontend and Node.js backend with PostgreSQL database. Features: user auth, CRUD todos, categories, due dates, search, responsive design.",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "lastPhaseNumber": 4,
+                    "lastPhaseName": "API-Routes",
+                    "lastPhaseStatus": "failed",
+                    "lastPhaseOutput": "{\"error\":\"Request failed with status code 401\"}"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 4 - Project Map": [
+        {
+          "startTime": 1780374172566,
+          "executionIndex": 14,
+          "source": [
+            {
+              "previousNode": "Phase 4 - Callback",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 12,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "error": "Command failed: #!/usr/bin/env node\nconst fs = require('fs');\nconst { execSync } = require('child_process');\nlet input = '';\nprocess.stdin.setEncoding('utf8');\nprocess.stdin.on('data', chunk => input += chunk);\nprocess.stdin.on('end', () => {\n  const data = JSON.parse(input);\n  const projectDir = '/home/node/projects';\n  if (!fs.existsSync(projectDir)) {\n    fs.mkdirSync(projectDir, { recursive: true });\n  }\n  try {\n    execSync('ls -laR /home/node/projects/ > /home/node/projects/PROJECT_MAP.md 2>&1');\n  } catch (err) {\n    fs.writeFileSync('/home/node/projects/PROJECT_MAP.md', '# Project Map\\\\n\\\\nNo files generated yet', 'utf8');\n  }\n  data.projectMap = 'generated';\n  data.phaseOutput = JSON.stringify({ projectMap: 'generated' });\n  console.log(JSON.stringify(data));\n});\n/bin/sh: syntax error: unexpected \"(\"\n"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 5 - Prepare Prompt": [
+        {
+          "startTime": 1780374172583,
+          "executionIndex": 15,
+          "source": [
+            {
+              "previousNode": "Phase 4 - Project Map",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 12,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "model": "deepseek-chat",
+                    "phaseNumber": 5,
+                    "phaseName": "Middleware",
+                    "systemPrompt": "You are a Senior Backend Security Engineer executing Phase 5: Middleware & Security Implementation.\n\nYour task is to design the complete middleware layer — authentication, authorization, validation, and security.\n\nQUALITY GATES — Output FAILS if:\n- No JWT authentication flow (register, login, token refresh)\n- Missing input validation middleware (Zod schemas for all endpoints)\n- No rate limiting configuration\n- No error handling middleware with proper HTTP status codes\n\nREQUIRED IMPLEMENTATIONS:\n1. JWT Authentication Middleware — Bearer token verification, token generation, refresh logic\n2. Authorization Middleware — role-based access control (RBAC), permission checks\n3. Input Validation — Zod schemas for every request body, params, and query\n4. Rate Limiting — per-endpoint or global rate limits with configurable windows\n5. CORS Middleware — secure cross-origin configuration\n6. Error Handler — global error handling with AppError class, HTTP status codes, structured error responses\n7. Request Logging — structured logging middleware (method, path, status, duration)\n8. Security Headers — helmet-style security headers (CSP, HSTS, X-Frame-Options)\n9. Request ID — correlation ID generation and propagation\n\nProvide complete, production-ready middleware code with configuration.",
+                    "userPrompt": "Project Idea: undefined\n\nPrevious Phase Outputs:\n\n\n\nExecute Phase 5 — Middleware. Design the complete security and middleware layer for the API defined above."
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 5 - Call LLM": [
+        {
+          "startTime": 1780374172601,
+          "executionIndex": 16,
+          "source": [
+            {
+              "previousNode": "Phase 5 - Prepare Prompt",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 10848,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "llmResponse": null,
+                    "error": "Request failed with status code 401",
+                    "model": "deepseek-chat",
+                    "phaseNumber": 5,
+                    "phaseName": "Middleware"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 5 - Callback": [
+        {
+          "startTime": 1780374183456,
+          "executionIndex": 17,
+          "source": [
+            {
+              "previousNode": "Phase 5 - Call LLM",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 38,
+          "executionStatus": "error",
+          "error": {
+            "level": "error",
+            "tags": {},
+            "description": null,
+            "message": "Unknown error ",
+            "stack": "Error: Unknown error \n    at throwExecutionError (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file+packages+nodes-base_@aws-sdk+credential-providers@3.808.0_asn1.js@5_8da18263ca0574b0db58d4fefd8173ce/node_modules/n8n-nodes-base/nodes/Code/throw-execution-error.ts:11:9)\n    at JsTaskRunnerSandbox.runCodeAllItems (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file+packages+nodes-base_@aws-sdk+credential-providers@3.808.0_asn1.js@5_8da18263ca0574b0db58d4fefd8173ce/node_modules/n8n-nodes-base/nodes/Code/JsTaskRunnerSandbox.ts:46:23)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at ExecuteContext.execute (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file+packages+nodes-base_@aws-sdk+credential-providers@3.808.0_asn1.js@5_8da18263ca0574b0db58d4fefd8173ce/node_modules/n8n-nodes-base/nodes/Code/Code.node.ts:210:8)\n    at WorkflowExecute.executeNode (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file+packages+core_@opentelemetry+api@1.9.0_@opentelemetry+exporter-trace-otlp_ab127feadfe58018bfc172b46ac66b6e/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:1053:9)\n    at WorkflowExecute.runNode (/usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file+packages+core_@opentelemetry+api@1.9.0_@opentelemetry+exporter-trace-otlp_ab127feadfe58018bfc172b46ac66b6e/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:1327:11)\n    at /usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file+packages+core_@opentelemetry+api@1.9.0_@opentelemetry+exporter-trace-otlp_ab127feadfe58018bfc172b46ac66b6e/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:1778:27\n    at /usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-core@file+packages+core_@opentelemetry+api@1.9.0_@opentelemetry+exporter-trace-otlp_ab127feadfe58018bfc172b46ac66b6e/node_modules/n8n-core/src/execution-engine/workflow-execute.ts:2426:11"
+          }
+        }
+      ]
+    },
+    "lastNodeExecuted": "Phase 5 - Callback"
+  },
+  "executionData": {
+    "contextData": {},
+    "nodeExecutionStack": [
+      {
+        "node": {
+          "parameters": {
+            "mode": "runOnceForAllItems",
+            "language": "javaScript",
+            "jsCode": "// Phase 5: Callback POST to Orchestrator\nconst data = $input.first().json;\nconst callbackUrl = data.callbackUrl;\nconst apiKey = data.apiKey;\nconst workflowId = data.workflowId;\nconst phaseNumber = data.phaseNumber;\nconst phaseName = data.phaseName;\n\nconst llmResponse = data.llmResponse;\nconst error = data.error;\nconst choices = llmResponse ? llmResponse.choices : null;\nconst phaseOutput = data.phaseOutput;\n\nlet status = \"completed\";\nlet output = \"\";\n\nif (error || !choices || choices.length === 0) {\n  status = \"failed\";\n  output = JSON.stringify({ error: error || \"LLM request failed or returned empty choices\" });\n} else {\n  output = JSON.stringify({ result: choices[0].message.content });\n}\n\nconst response = await this.helpers.httpRequest({\n  method: \"POST\",\n  url: callbackUrl,\n  headers: {\n    \"Content-Type\": \"application/json\",\n    \"Authorization\": \"Bearer atom-secret-key\"\n  },\n  body: {\n    workflowId: workflowId,\n    phaseNumber: phaseNumber,\n    phaseNum: phaseNumber,\n    phaseName: phaseName,\n    status: status,\n    output: output,\n    idea: data.idea,\n    apiKey: apiKey,\n    model: data.model\n  },\n  json: true\n});\n\n// Pass all metadata to next phase\nreturn {\n  callbackResponse: response,\n  idea: data.idea,\n  apiKey: data.apiKey,\n  model: data.model,\n  callbackUrl: data.callbackUrl,\n  workflowId: data.workflowId,\n  lastPhaseNumber: phaseNumber,\n  lastPhaseName: phaseName,\n  lastPhaseStatus: status,\n  lastPhaseOutput: output\n};",
+            "notice": ""
+          },
+          "id": "phase-5-callback",
+          "name": "Phase 5 - Callback",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [
+            3950,
+            300
+          ]
+        },
+        "data": {
+          "main": [
+            [
+              {
+                "json": {
+                  "llmResponse": null,
+                  "error": "Request failed with status code 401",
+                  "model": "deepseek-chat",
+                  "phaseNumber": 5,
+                  "phaseName": "Middleware"
+                },
+                "pairedItem": {
+                  "item": 0
+                }
+              }
+            ]
+          ]
+        },
+        "source": {
+          "main": [
+            {
+              "previousNode": "Phase 5 - Call LLM",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ]
+        }
+      }
+    ],
+    "metadata": {},
+    "waitingExecution": {},
+    "waitingExecutionSource": {},
+    "runtimeData": {
+      "version": 1,
+      "establishedAt": 1780374128203,
+      "source": "webhook",
+      "redaction": {
+        "version": 1,
+        "policy": "none"
+      },
+      "triggerNode": {
+        "name": "Webhook: /atom-pipeline",
+        "type": "n8n-nodes-base.webhook"
+      }
+    }
+  },
+  "resumeToken": "1f3c272c0141f2f83f8694bf7fb2111031d50e9b3239965f72313828700ca97a"
+}

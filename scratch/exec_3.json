@@ -1,0 +1,667 @@
+{
+  "version": 1,
+  "startData": {},
+  "resultData": {
+    "runData": {
+      "Webhook: /atom-pipeline": [
+        {
+          "startTime": 1780373762354,
+          "executionIndex": 0,
+          "source": [],
+          "hints": [],
+          "executionTime": 0,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "headers": {
+                      "host": "localhost:5678",
+                      "user-agent": "Wget",
+                      "accept": "*/*",
+                      "connection": "close",
+                      "content-type": "application/json",
+                      "content-length": "62"
+                    },
+                    "params": {},
+                    "query": {},
+                    "body": {
+                      "idea": "test",
+                      "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a"
+                    },
+                    "webhookUrl": "http://109.199.106.147:5678/webhook/atom-pipeline",
+                    "executionMode": "production"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Respond 200": [
+        {
+          "startTime": 1780373762367,
+          "executionIndex": 1,
+          "source": [
+            {
+              "previousNode": "Webhook: /atom-pipeline",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 1,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "headers": {
+                      "host": "localhost:5678",
+                      "user-agent": "Wget",
+                      "accept": "*/*",
+                      "connection": "close",
+                      "content-type": "application/json",
+                      "content-length": "62"
+                    },
+                    "params": {},
+                    "query": {},
+                    "body": {
+                      "idea": "test",
+                      "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a"
+                    },
+                    "webhookUrl": "http://109.199.106.147:5678/webhook/atom-pipeline",
+                    "executionMode": "production"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 1 - Prepare Prompt": [
+        {
+          "startTime": 1780373762380,
+          "executionIndex": 2,
+          "source": [
+            {
+              "previousNode": "Respond 200",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 65,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 1,
+                    "phaseName": "Discovery",
+                    "memoryContext": "No memory context available.",
+                    "systemPrompt": "You are a Staff Product Manager & Domain Expert executing Phase 1: Discovery & Requirements.\n\nYour task is to generate a comprehensive Product Requirements Document (PRD) for the project described below.\n\nQUALITY GATES — Your output FAILS if:\n- Any 'any' types, unhandled promises, or missing error boundaries\n- Missing Executive Summary, User Personas, or Feature Matrix\n- No BDD Acceptance Criteria in Given-When-Then format\n- Output is generic boilerplate not tailored to the specific project\n\nREQUIRED SECTIONS:\n1. Executive Summary\n2. Target User Personas (at least 3)\n3. Feature Matrix with P0/P1/P2 priority levels\n4. Non-Functional Requirements (Scalability, Latency, Security, Compliance)\n5. Behavior-Driven Development (BDD) Acceptance Criteria — strictly Given-When-Then format\n\nOUTPUT FORMAT: Provide a professional, deeply detailed document. Be exhaustive — this is the foundation for all subsequent phases.\n\nPROJECT MEMORY CONTEXT:\nNo memory context available.",
+                    "userPrompt": "Project Idea: test\n\nPROJECT MEMORY CONTEXT:\nNo memory context available.\n\nExecute Phase 1 — Discovery & Requirements.\nGenerate the complete PRD as specified. Be thorough and project-specific."
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 1 - Call LLM": [
+        {
+          "startTime": 1780373762454,
+          "executionIndex": 3,
+          "source": [
+            {
+              "previousNode": "Phase 1 - Prepare Prompt",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 11221,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "llmResponse": null,
+                    "error": "Request failed with status code 401",
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 1,
+                    "phaseName": "Discovery"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 1 - Callback": [
+        {
+          "startTime": 1780373773683,
+          "executionIndex": 4,
+          "source": [
+            {
+              "previousNode": "Phase 1 - Call LLM",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 50,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "callbackResponse": {
+                      "action": "failed",
+                      "message": "Phase Discovery failed"
+                    },
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "lastPhaseNumber": 1,
+                    "lastPhaseName": "Discovery",
+                    "lastPhaseStatus": "failed",
+                    "lastPhaseOutput": "{\"error\":\"Request failed with status code 401\"}"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 2 - Prepare Prompt": [
+        {
+          "startTime": 1780373773742,
+          "executionIndex": 5,
+          "source": [
+            {
+              "previousNode": "Phase 1 - Callback",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 17,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 2,
+                    "phaseName": "Architecture",
+                    "systemPrompt": "You are a Principal Solutions Architect executing Phase 2: System Architecture & C4 Modeling.\n\nYour task is to design a scalable, fault-tolerant system architecture for the project, building on the Discovery phase output.\n\nQUALITY GATES — Output FAILS if:\n- No C4 Model diagrams (must include Context, Container, Component layers)\n- No discussion of microservices vs monolith bounded contexts\n- Missing API gateway constraints, caching strategy, or messaging patterns\n- Generic advice not tailored to the project\n\nREQUIRED SECTIONS:\n1. C4 Model — Context Diagram (system-level interactions)\n2. C4 Model — Container Diagram (applications, databases, services)\n3. C4 Model — Component Diagram (internal module structure)\n4. Bounded Contexts — define service boundaries, data ownership\n5. Messaging Strategy — Event-Driven/Pub-Sub, async patterns\n6. Caching Architecture — Redis/Memcached layers, invalidation strategies\n7. API Gateway — rate limiting, auth, routing constraints\n8. Idempotent Processing — exactly-once semantics where needed\n9. Technology Radar — Adopt, Trial, Assess, Hold recommendations\n\nOUTPUT FORMAT: Rich architectural documentation with specific diagrams and concrete recommendations.",
+                    "userPrompt": "Project Idea: test\n\nPrevious Phase Output (Discovery):\n\n{\"error\":\"Request failed with status code 401\"}\n\nExecute Phase 2 — Architecture. Build on the discovery work above. Design the complete system architecture."
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 2 - Call LLM": [
+        {
+          "startTime": 1780373773768,
+          "executionIndex": 6,
+          "source": [
+            {
+              "previousNode": "Phase 2 - Prepare Prompt",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 10955,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "llmResponse": null,
+                    "error": "Request failed with status code 401",
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 2,
+                    "phaseName": "Architecture"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 2 - Callback": [
+        {
+          "startTime": 1780373784733,
+          "executionIndex": 7,
+          "source": [
+            {
+              "previousNode": "Phase 2 - Call LLM",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 46,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "callbackResponse": {
+                      "action": "failed",
+                      "message": "Phase Architecture failed"
+                    },
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "lastPhaseNumber": 2,
+                    "lastPhaseName": "Architecture",
+                    "lastPhaseStatus": "failed",
+                    "lastPhaseOutput": "{\"error\":\"Request failed with status code 401\"}"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 3 - Prepare Prompt": [
+        {
+          "startTime": 1780373784788,
+          "executionIndex": 8,
+          "source": [
+            {
+              "previousNode": "Phase 2 - Callback",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 287,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 3,
+                    "phaseName": "Schema",
+                    "contradictions": {
+                      "error": "Request failed with status code 401"
+                    },
+                    "systemPrompt": "You are a Staff Database Architect executing Phase 3: Data Engineering & Persistence Strategy.\n\nYour task is to design a fully normalized database schema and comprehensive persistence strategy.\n\nQUALITY GATES — Output FAILS if:\n- Schema not normalized to 3NF\n- Missing indexing strategy for query-heavy paths\n- No Transaction Isolation level specifications\n- UUID primary keys not used (VARCHAR(36), never SERIAL/auto-increment)\n\nREQUIRED SECTIONS:\n1. Entity-Relationship Model — all tables with columns, types, constraints\n2. Complete DDL — CREATE TABLE statements with UUID primary keys, foreign keys, cascading rules\n3. Advanced Indexing Strategy — composite indexes, partial indexes, covering indexes\n4. Transaction Isolation Levels — per-operation isolation requirements\n5. Optimistic Concurrency Control — version columns, conflict resolution\n6. Data Lifecycle Management — retention, archiving, backup policies\n7. Point-in-Time Recovery (PITR) strategy\n8. Sharding/Partitioning strategy (if applicable for scale)\n\nCRITICAL: All primary keys MUST be UUID (VARCHAR(36)). Never use SERIAL/auto-increment. All foreign keys must reference UUID columns.",
+                    "userPrompt": "Project Idea: test\n\nPrevious Phase Outputs:\n\n{\"error\":\"Request failed with status code 401\"}\n\nExecute Phase 3 — Schema Design. Generate the complete database persistence strategy with DDL."
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 3 - Call LLM": [
+        {
+          "startTime": 1780373785082,
+          "executionIndex": 9,
+          "source": [
+            {
+              "previousNode": "Phase 3 - Prepare Prompt",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 10889,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "llmResponse": null,
+                    "error": "Request failed with status code 401",
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 3,
+                    "phaseName": "Schema"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 3 - Callback": [
+        {
+          "startTime": 1780373795978,
+          "executionIndex": 10,
+          "source": [
+            {
+              "previousNode": "Phase 3 - Call LLM",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 29,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "callbackResponse": {
+                      "action": "failed",
+                      "message": "Phase Schema failed"
+                    },
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "lastPhaseNumber": 3,
+                    "lastPhaseName": "Schema",
+                    "lastPhaseStatus": "failed",
+                    "lastPhaseOutput": "{\"error\":\"Request failed with status code 401\"}"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 4 - Prepare Prompt": [
+        {
+          "startTime": 1780373796015,
+          "executionIndex": 11,
+          "source": [
+            {
+              "previousNode": "Phase 3 - Callback",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 8,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 4,
+                    "phaseName": "API-Routes",
+                    "systemPrompt": "You are a Senior API Architect executing Phase 4: API Routes & Middleware Design.\n\nYour task is to design the complete REST API surface and middleware architecture.\n\nQUALITY GATES — Output FAILS if:\n- Missing OpenAPI 3.0 specifications\n- No authentication/authorization middleware design\n- Missing rate limiting, CORS, and error handling patterns\n- Routes not aligned with the database schema from Phase 3\n\nREQUIRED SECTIONS:\n1. Complete REST API route definitions — all endpoints with methods, paths, request/response schemas\n2. OpenAPI 3.0 specification for the entire API surface\n3. Middleware Architecture — auth (JWT/Bearer), rate limiting, CORS, error handling, validation\n4. Request/Response schemas using Zod or JSON Schema\n5. API versioning strategy\n6. Pagination, filtering, sorting conventions\n7. Error response format (consistent across all endpoints)\n8. Rate limiting tiers and quotas\n\nIMPORTANT: Match route resources to the entities defined in Phase 3 Schema. Each entity should have corresponding CRUD routes.",
+                    "userPrompt": "Project Idea: test\n\nPrevious Phase Outputs:\n\n{\"error\":\"Request failed with status code 401\"}\n\nExecute Phase 4 — API Routes. Design the complete API surface based on the schema above."
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 4 - Call LLM": [
+        {
+          "startTime": 1780373796030,
+          "executionIndex": 12,
+          "source": [
+            {
+              "previousNode": "Phase 4 - Prepare Prompt",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 10910,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "llmResponse": null,
+                    "error": "Request failed with status code 401",
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "phaseNumber": 4,
+                    "phaseName": "API-Routes"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 4 - Callback": [
+        {
+          "startTime": 1780373806947,
+          "executionIndex": 13,
+          "source": [
+            {
+              "previousNode": "Phase 4 - Call LLM",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ],
+          "hints": [],
+          "executionTime": 38,
+          "executionStatus": "success",
+          "data": {
+            "main": [
+              [
+                {
+                  "json": {
+                    "callbackResponse": {
+                      "action": "failed",
+                      "message": "Phase API-Routes failed"
+                    },
+                    "idea": "test",
+                    "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                    "model": "deepseek-chat",
+                    "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                    "workflowId": "unknown",
+                    "lastPhaseNumber": 4,
+                    "lastPhaseName": "API-Routes",
+                    "lastPhaseStatus": "failed",
+                    "lastPhaseOutput": "{\"error\":\"Request failed with status code 401\"}"
+                  },
+                  "pairedItem": {
+                    "item": 0
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "Phase 4 - Project Map": [
+        {
+          "startTime": 1780373806,
+          "executionIndex": 0,
+          "executionTime": 0,
+          "source": [
+            null
+          ],
+          "executionStatus": "crashed",
+          "error": {
+            "message": "Execution stopped at this node",
+            "timestamp": 1780374066043,
+            "name": "NodeCrashedError",
+            "description": "n8n may have run out of memory while running this execution. More context and tips on how to avoid this <a href='https://docs.n8n.io/hosting/scaling/memory-errors/' target='_blank'>in the docs</a>",
+            "context": {}
+          }
+        }
+      ]
+    },
+    "lastNodeExecuted": "Phase 4 - Project Map",
+    "error": {
+      "message": "Workflow did not finish, possible out-of-memory issue",
+      "timestamp": 1780374066044,
+      "name": "WorkflowCrashedError",
+      "context": {}
+    }
+  },
+  "executionData": {
+    "contextData": {},
+    "nodeExecutionStack": [
+      {
+        "node": {
+          "parameters": {
+            "executeOnce": true,
+            "command": "#!/bin/sh\nINPUT=$(cat)\nmkdir -p /home/node/projects\nls -laR /home/node/projects/ > /home/node/projects/PROJECT_MAP.md 2>&1 || echo '# Project Map\\n\\nNo files generated yet' > /home/node/projects/PROJECT_MAP.md\necho \"$INPUT\" | node -e \"const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const data=JSON.parse(d);data.projectMap='generated';data.phaseOutput=JSON.stringify({projectMap:'generated'});console.log(JSON.stringify(data));});\""
+          },
+          "id": "phase-4-project-map",
+          "name": "Phase 4 - Project Map",
+          "type": "n8n-nodes-base.executeCommand",
+          "typeVersion": 1,
+          "position": [
+            2500,
+            300
+          ],
+          "continueOnFail": true
+        },
+        "data": {
+          "main": [
+            [
+              {
+                "json": {
+                  "callbackResponse": {
+                    "action": "failed",
+                    "message": "Phase API-Routes failed"
+                  },
+                  "idea": "test",
+                  "apiKey": "sk-330e2b71c7c8441cb8178a3a8917897a",
+                  "model": "deepseek-chat",
+                  "callbackUrl": "http://api:3001/api/orchestrator/n8n/run-phase",
+                  "workflowId": "unknown",
+                  "lastPhaseNumber": 4,
+                  "lastPhaseName": "API-Routes",
+                  "lastPhaseStatus": "failed",
+                  "lastPhaseOutput": "{\"error\":\"Request failed with status code 401\"}"
+                },
+                "pairedItem": {
+                  "item": 0
+                }
+              }
+            ]
+          ]
+        },
+        "source": {
+          "main": [
+            {
+              "previousNode": "Phase 4 - Callback",
+              "previousNodeOutput": 0,
+              "previousNodeRun": 0
+            }
+          ]
+        }
+      }
+    ],
+    "metadata": {},
+    "waitingExecution": {},
+    "waitingExecutionSource": {},
+    "runtimeData": {
+      "version": 1,
+      "establishedAt": 1780373762303,
+      "source": "webhook",
+      "redaction": {
+        "version": 1,
+        "policy": "none"
+      },
+      "triggerNode": {
+        "name": "Webhook: /atom-pipeline",
+        "type": "n8n-nodes-base.webhook"
+      }
+    }
+  },
+  "resumeToken": "f8803063bc23605635aa87d0096ea2e78ca0199d0710b444a1f526c9413bc53e"
+}

@@ -21,6 +21,7 @@ with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as tmp:
     tmp_path = tmp.name
 
 subprocess.run(['docker', 'cp', tmp_path, 'atom_n8n:/tmp/workflow-v2.json'], check=True)
+subprocess.run(['docker', 'exec', '-u', 'root', 'atom_n8n', 'chown', 'node:node', '/tmp/workflow-v2.json'], check=True)
 
 result2 = subprocess.run(
     ['docker', 'exec', 'atom_n8n', 'n8n', 'import:workflow', '--input=/tmp/workflow-v2.json'],
