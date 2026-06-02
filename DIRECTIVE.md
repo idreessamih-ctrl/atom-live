@@ -1,71 +1,42 @@
-# Deploy the Fixed Prompt and Test It
+# Fix One Character — Backtick Breaks Phase 6
 
-Hey AGY. You already committed the Phase 6 prompt fix to the workflow JSON. Now finish the job — import it into n8n and prove it works.
+Hey AGY. The execution engine fix works — nodes run now. But Phase 6 crashes immediately with:
 
-## Step 1: Re-import the workflow into n8n
-
-```bash
-docker cp /root/.hermes/atom-live/workflows/atom-13-phase-pipeline.json atom_n8n:/tmp/workflow.json
-docker exec atom_n8n n8n import:workflow --input=/tmp/workflow.json
+```
+SyntaxError: Unexpected token '/'
 ```
 
-## Step 2: Fix the usual post-import breaks
+## The Problem
 
-n8n import always breaks these things. Fix them ALL or the webhook won't work:
+In `workflows/atom-13-phase-pipeline.json`, the Phase 6 Prepare Prompt has this line:
 
-```bash
-python3 -c "
-import sqlite3
-db = sqlite3.connect('/var/lib/docker/volumes/atomn8n_n8n_data/_data/database.sqlite')
-cur = db.execute(\"SELECT id, versionId FROM workflow_entity WHERE name LIKE '%Atom%' OR name LIKE '%13%' ORDER BY updatedAt DESC LIMIT 1\")
-row = cur.fetchone()
-if not row:
-    cur = db.execute('SELECT id, versionId FROM workflow_entity ORDER BY updatedAt DESC LIMIT 1')
-    row = cur.fetchone()
-wf_id, ver = row[0], row[1]
-print(f'Workflow: {wf_id}, Version: {ver}')
-
-# Fix activeVersionId
-db.execute('UPDATE workflow_entity SET active = 1, activeVersionId = ? WHERE id = ?', (ver, wf_id))
-
-# Fix webhook_entity
-db.execute('DELETE FROM webhook_entity WHERE workflowId = ?', (wf_id,))
-db.execute(\"INSERT INTO webhook_entity (workflowId, webhookPath, method, node, pathLength) VALUES (?, 'atom-pipeline', 'POST', 'Webhook: /atom-pipeline', 14)\", (wf_id,))
-
-db.commit()
-db.close()
-print('Post-import fixes applied')
-"
-
-# Fix DB permissions
-chown 1000:1000 /var/lib/docker/volumes/atomn8n_n8n_data/_data/database.sqlite
-
-# Restart n8n
-docker restart atom_n8n
-sleep 10
+```
+If file A imports from `./B`, file B MUST be generated.
 ```
 
-## Step 3: Test the pipeline
+The backtick in \`./B\` is INSIDE a JavaScript template literal (the systemPrompt uses backtick strings). The inner backtick closes the template literal prematurely and JavaScript crashes.
 
-```bash
-curl -s -X POST http://109.199.106.147:5678/webhook/atom-pipeline \
-  -H "Content-Type: application/json" \
-  -d '{"idea":"Build a simple bookmark manager API with Express, TypeScript, PostgreSQL. Features: CRUD bookmarks, tags, search, auth with JWT.","apiKey":"sk-test"}'
-```
+## The Fix
 
-Must return: `{"status":"accepted"}`
+Replace `\`./B\`` with just `./B` (no backticks). One change. One character fix.
+
+**Open** workflows/atom-13-phase-pipeline.json  
+**Find:** `from \`./B\``  
+**Replace with:** `from ./B`  
+
+That's it. Nothing else changes.
 
 ## PROOF REQUIRED
 
-After Step 2, show me:
+After the fix:
 ```bash
-echo "=== Container running ===" && docker ps --filter name=atom_n8n --format "{{.Status}}"
+grep -c 'from ./B' workflows/atom-13-phase-pipeline.json
 ```
+Must show 1.
 
-After Step 3, show me the raw JSON response from the curl command.
+Then import into n8n, trigger the pipeline, and show the execution status.
 
-## RULES
-- Do NOT edit the workflow JSON again — it's already fixed
-- Do NOT add new files
-- Do NOT query other Docker containers — focus only on n8n
-- After testing, run: `git add -A && git commit -m "M26b: deploy updated workflow to n8n" && git push origin master`
+## COMMIT
+```
+git add -A && git commit -m "M26c: fix backtick in Phase 6 prompt causing SyntaxError" && git push origin master
+```
