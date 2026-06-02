@@ -28,10 +28,11 @@ const server = http.createServer((req, res) => {
         }
         res.end(JSON.stringify({ ok: true, written }));
       }
-      else if (req.url === '/git-push' && req.method === 'POST') {
+      else if (req.url === '/git-push' && req.method === 'POST') { // mkdirSync shell
         // data: { projectName, githubToken, repoName }
         const { projectName, githubToken, repoName } = data;
         const projectDir = path.join(BASE_DIR, projectName);
+        fs.mkdirSync(projectDir, { recursive: true });
         const cmds = [
           `cd ${projectDir}`,
           'git init',
@@ -43,7 +44,7 @@ const server = http.createServer((req, res) => {
           'git branch -M master',
           'git push -u origin master --force'
         ];
-        const output = execSync(cmds.join(' && '), { encoding: 'utf8', timeout: 30000 });
+        const output = execSync(cmds.join(' && '), { encoding: 'utf8', timeout: 30000, shell: '/bin/bash' });
         res.end(JSON.stringify({ ok: true, output }));
       }
       else if (req.url === '/compile-check' && req.method === 'POST') {
@@ -52,8 +53,8 @@ const server = http.createServer((req, res) => {
         const projectDir = path.join(BASE_DIR, projectName);
         let result;
         try {
-          execSync('npm install', { cwd: projectDir, timeout: 60000, encoding: 'utf8' });
-          const tscOut = execSync('npx tsc --noEmit', { cwd: projectDir, timeout: 30000, encoding: 'utf8' });
+          execSync('npm install', { cwd: projectDir, timeout: 60000, encoding: 'utf8', shell: '/bin/bash' });
+          const tscOut = execSync('npx tsc --noEmit', { cwd: projectDir, timeout: 30000, encoding: 'utf8', shell: '/bin/bash' });
           result = { ok: true, message: 'Compile OK', tscOutput: tscOut };
         } catch (e) {
           result = { ok: false, message: 'Compile failed', error: e.stderr || e.message };
