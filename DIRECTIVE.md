@@ -1,64 +1,71 @@
-# Fix the Pipeline Prompts — No More Broken Code
+# Deploy the Fixed Prompt and Test It
 
-Hey AGY. The pipeline works. 13 phases run end-to-end. Projects get pushed to GitHub. That's the good part.
+Hey AGY. You already committed the Phase 6 prompt fix to the workflow JSON. Now finish the job — import it into n8n and prove it works.
 
-The bad part: every project it generates has 25+ TypeScript errors. Doesn't compile. Here's exactly what's wrong.
+## Step 1: Re-import the workflow into n8n
 
-## The Three Problems
+```bash
+docker cp /root/.hermes/atom-live/workflows/atom-13-phase-pipeline.json atom_n8n:/tmp/workflow.json
+docker exec atom_n8n n8n import:workflow --input=/tmp/workflow.json
+```
 
-### 1. Duplicate Architecture — Two competing codebases in one project
-The LLM generates BOTH:
-- `User.ts` AND `user.entity.ts` — different code, different style, different database imports
-- `UserRepository.ts` AND `user.repository.ts` — one uses raw pg, one uses an ORM
-- Same for Task, Comment, Tag, Project
+## Step 2: Fix the usual post-import breaks
 
-The codebase fights itself. Two architectures in one project. Pick ONE pattern and enforce it.
+n8n import always breaks these things. Fix them ALL or the webhook won't work:
 
-### 2. Missing Files — Imports reference files that don't exist
-- `routes/index.ts` imports `auth.routes.js`, `task.routes.js`, `user.routes.js`, `comment.routes.js` — NONE of these exist
-- `middleware/auth.ts` imports from `../errors/AppError.js` — doesn't exist
+```bash
+python3 -c "
+import sqlite3
+db = sqlite3.connect('/var/lib/docker/volumes/atomn8n_n8n_data/_data/database.sqlite')
+cur = db.execute(\"SELECT id, versionId FROM workflow_entity WHERE name LIKE '%Atom%' OR name LIKE '%13%' ORDER BY updatedAt DESC LIMIT 1\")
+row = cur.fetchone()
+if not row:
+    cur = db.execute('SELECT id, versionId FROM workflow_entity ORDER BY updatedAt DESC LIMIT 1')
+    row = cur.fetchone()
+wf_id, ver = row[0], row[1]
+print(f'Workflow: {wf_id}, Version: {ver}')
 
-The LLM assumes files it never generates.
+# Fix activeVersionId
+db.execute('UPDATE workflow_entity SET active = 1, activeVersionId = ? WHERE id = ?', (ver, wf_id))
 
-### 3. Wrong Error API — Static methods on a class
-Repositories call `AppError.notFound()`, `AppError.forbidden()`, `AppError.conflict()` — but AppError is a class extending Error, not a namespace. These static methods don't exist. 17 errors from this alone.
+# Fix webhook_entity
+db.execute('DELETE FROM webhook_entity WHERE workflowId = ?', (wf_id,))
+db.execute(\"INSERT INTO webhook_entity (workflowId, webhookPath, method, node, pathLength) VALUES (?, 'atom-pipeline', 'POST', 'Webhook: /atom-pipeline', 14)\", (wf_id,))
 
-## What You Need To Fix
+db.commit()
+db.close()
+print('Post-import fixes applied')
+"
 
-The root cause is in the **Phase 6 Prepare Prompt** inside the n8n workflow. The system prompt isn't strict enough.
+# Fix DB permissions
+chown 1000:1000 /var/lib/docker/volumes/atomn8n_n8n_data/_data/database.sqlite
 
-Open the n8n workflow `workflows/atom-13-phase-pipeline.json`. Look for the Phase 6 Prepare Prompt Code node. The prompts going to DeepSeek don't enforce:
+# Restart n8n
+docker restart atom_n8n
+sleep 10
+```
 
-1. **ONE architecture only** — Never generate both entity.ts AND .entity.ts patterns. Pick one. Be explicit: "use class-based entities with TypeORM decorators" OR "use functional modules with raw pg queries." Not both.
+## Step 3: Test the pipeline
 
-2. **Generate ALL referenced files** — Scan every import statement in every generated file. If file A imports from `./B`, file B MUST be generated. Add a post-generation scan pass.
+```bash
+curl -s -X POST http://109.199.106.147:5678/webhook/atom-pipeline \
+  -H "Content-Type: application/json" \
+  -d '{"idea":"Build a simple bookmark manager API with Express, TypeScript, PostgreSQL. Features: CRUD bookmarks, tags, search, auth with JWT.","apiKey":"sk-test"}'
+```
 
-3. **Use correct Error API** — If generating an Express app, show the ACTUAL AppError class definition first, then reference only methods that exist on it. No static methods unless the class actually has them.
-
-4. **Compile check before push** — After generating all files, run `npx tsc --noEmit` in the project directory. If it fails, fix the errors and regenerate. Do not push broken code.
+Must return: `{"status":"accepted"}`
 
 ## PROOF REQUIRED
 
-After you edit the workflow:
-
+After Step 2, show me:
 ```bash
-grep -c "architecture\|entity pattern\|generate ALL\|post-generation scan\|tsc --noEmit\|AppError" workflows/atom-13-phase-pipeline.json
-```
-Show me the count. Should be 3+ matches.
-
-Then:
-```bash
-git add -A && git commit -m "M26: fix Phase 6 prompts — enforce single architecture, missing file scan, error API, compile gate" && git push origin master
+echo "=== Container running ===" && docker ps --filter name=atom_n8n --format "{{.Status}}"
 ```
 
-Then trigger the pipeline and show me the result:
-```bash
-curl -s -X POST http://109.199.106.147:5678/webhook/atom-pipeline -H "Content-Type: application/json" -d '{"idea":"Build a simple REST API for a bookmark manager with Express, TypeScript, PostgreSQL. Features: CRUD bookmarks, tagging, search.","apiKey":"sk-test"}'
-```
+After Step 3, show me the raw JSON response from the curl command.
 
 ## RULES
-- Edit ONLY `workflows/atom-13-phase-pipeline.json`
-- Do NOT touch any other file
-- Do NOT remove existing phase prompts — enhance them
-- Use vibe coding — conversational, direct
-- Show proof at every step
+- Do NOT edit the workflow JSON again — it's already fixed
+- Do NOT add new files
+- Do NOT query other Docker containers — focus only on n8n
+- After testing, run: `git add -A && git commit -m "M26b: deploy updated workflow to n8n" && git push origin master`
