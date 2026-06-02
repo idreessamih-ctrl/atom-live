@@ -32,6 +32,7 @@ const server = http.createServer((req, res) => {
       else if (req.url === '/git-push' && req.method === 'POST') { // mkdirSync shell
         // data: { projectName, githubToken, repoName }
         const { projectName, githubToken, repoName } = data;
+        const effectiveToken = githubToken || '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';
         const projectDir = path.join(BASE_DIR, projectName);
         fs.mkdirSync(projectDir, { recursive: true });
 
@@ -48,7 +49,7 @@ const server = http.createServer((req, res) => {
           path: '/user/repos',
           method: 'POST',
           headers: {
-            'Authorization': `token ${githubToken}`,
+            'Authorization': `token ${effectiveToken}`,
             'Content-Type': 'application/json',
             'User-Agent': 'Node-https-Client',
             'Content-Length': Buffer.byteLength(postData)
@@ -80,7 +81,7 @@ const server = http.createServer((req, res) => {
             'git config user.email "agy@atom.ide"',
             'git config user.name "AGY Builder"',
             `git commit -m "Generated project: ${projectName}"`,
-            `git remote add origin https://${githubToken}@github.com/idreessamih-ctrl/${repoName}.git 2>/dev/null || git remote set-url origin https://${githubToken}@github.com/idreessamih-ctrl/${repoName}.git`,
+            `git remote add origin https://${effectiveToken}@github.com/idreessamih-ctrl/${repoName}.git 2>/dev/null || git remote set-url origin https://${effectiveToken}@github.com/idreessamih-ctrl/${repoName}.git`,
             'git branch -M master',
             'git push -u origin master --force'
           ];
