@@ -710,28 +710,6 @@
         ]
       ]
     },
-    "Phase 4 - Callback": {
-      "main": [
-        [
-          {
-            "node": "Phase 5 - Prepare Prompt",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Phase 4 - Project Map": {
-      "main": [
-        [
-          {
-            "node": "Phase 5 - Prepare Prompt",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Phase 5 - Prepare Prompt": {
       "main": [
         [
@@ -770,17 +748,6 @@
         [
           {
             "node": "Phase 6 - Call LLM",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Phase 6 - Call LLM": {
-      "main": [
-        [
-          {
-            "node": "Phase 6 - Callback",
             "type": "main",
             "index": 0
           }
@@ -952,17 +919,6 @@
         ]
       ]
     },
-    "Phase 11 - Callback": {
-      "main": [
-        [
-          {
-            "node": "Phase 12 - Prepare Prompt",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Phase 12 - Prepare Prompt": {
       "main": [
         [
@@ -996,29 +952,29 @@
         ]
       ]
     },
-    "Phase 13 - Prepare Prompt": {
+    "Respond 200": {
       "main": [
         [
           {
-            "node": "Phase 13 - Callback",
+            "node": "Phase 1 - Prepare Prompt",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Phase 13 - Execute Command": {
+    "Phase 4 - Callback": {
       "main": [
         [
           {
-            "node": "Phase 13 - Callback",
+            "node": "Phase 5 - Prepare Prompt",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Phase 6 - Extract Files": {
+    "Phase 6 - Call LLM": {
       "main": [
         [
           {
@@ -1029,7 +985,7 @@
         ]
       ]
     },
-    "Phase 11 - GitHub Push": {
+    "Phase 11 - Callback": {
       "main": [
         [
           {
@@ -1040,11 +996,11 @@
         ]
       ]
     },
-    "Respond 200": {
+    "Phase 13 - Prepare Prompt": {
       "main": [
         [
           {
-            "node": "Phase 1 - Prepare Prompt",
+            "node": "Phase 13 - Callback",
             "type": "main",
             "index": 0
           }
