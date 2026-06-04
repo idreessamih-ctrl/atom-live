@@ -598,7 +598,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const data = $input.first().json;\nconst llmOutput = JSON.parse(data.lastPhaseOutput).result || '';\nconst files = [];\nconst regex = /<file path=\"([^\"]+)\">([\\s\\S]*?)<\\/file>/g;\nlet match;\nwhile ((match = regex.exec(llmOutput)) !== null) {\n  files.push({ path: match[1], content: match[2].trim() });\n}\nreturn { ...data, extractedFiles: files, fileCount: files.length };"
+        "jsCode": "const data = $input.first().json;\nconst files = [];\nconst regex = /<file path=\\\"([^\\\"]+)\\\">([\\s\\S]*?)<\\/file>/g;\n\n// Extract from Phase 6 output\nconst phase6Output = JSON.parse(data.lastPhaseOutput || '{}').result || '';\nlet match;\nwhile ((match = regex.exec(phase6Output)) !== null) {\n  files.push({ path: match[1], content: match[2].trim() });\n}\nregex.lastIndex = 0;\n\n// Also extract from Phase 6.5 frontend output if present\nif (data.phase6_5Output) {\n  const phase6_5Output = typeof data.phase6_5Output === 'string' \n    ? data.phase6_5Output \n    : JSON.parse(data.phase6_5Output || '{}').result || '';\n  while ((match = regex.exec(phase6_5Output)) !== null) {\n    files.push({ path: match[1], content: match[2].trim() });\n  }\n}\n\nreturn { ...data, extractedFiles: files, fileCount: files.length };"
       },
       "id": "phase-6-extract",
       "name": "Phase 6 - Extract Files",
