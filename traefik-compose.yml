@@ -1,0 +1,25 @@
+# docker-compose.traefik.yml — Permanent edge router for Atom IDE
+networks:
+  traefik-net:
+    name: traefik-net
+    external: true
+
+services:
+  traefik:
+    image: traefik:v3.1
+    container_name: atom_traefik
+    restart: unless-stopped
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=traefik-net"
+      - "--entrypoints.web.address=:80"
+      - "--api.dashboard=false"
+      - "--api.insecure=false"
+      - "--log.level=ERROR"
+    ports:
+      - "8080:80"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+    networks:
+      - traefik-net

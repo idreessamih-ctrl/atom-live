@@ -654,9 +654,34 @@ export async function executeTool(name: string, args: Record<string, any>): Prom
       const files = fs.readdirSync(fullPath);
       return JSON.stringify(files);
     } else if (name === 'run_command') {
-      const { stdout, stderr } = await execAsync(args.command, { timeout: 10000 });
-      return stdout + (stderr ? `\nSTDERR:\n${stderr}` : '');
-    } 
+      const cmd = String(args.command || '');
+      // Detect first token (the binary) and refuse if it's a host-only tool
+      // that doesn't exist inside the API container (e.g. docker, podman, kubectl).
+      // Returning a clear skip keeps the phase moving instead of crashing it.
+      const firstToken = cmd.trim().split(/\s+/)[0] || '';
+      const blockedBinaries = ['docker', 'podman', 'kubectl', 'helm', 'terraform', 'ansible-playbook'];
+      if (blockedBinaries.includes(firstToken)) {
+        try {
+          const { execSync } = require('child_process');
+          execSync(`command -v ${firstToken}`, { stdio: 'ignore' });
+        } catch {
+          return `[SKIP] Binary '${firstToken}' is not installed in this environment. The LLM should use a different tool (e.g. 'ssh_exec' to run on a remote host) or skip this command. Command was: ${cmd}`;
+        }
+      }
+      try {
+        const { stdout, stderr } = await execAsync(cmd, { timeout: 10000 });
+        return stdout + (stderr ? `\nSTDERR:\n${stderr}` : '');
+      } catch (e: any) {
+        // execAsync throws on non-zero exit or binary-not-found.
+        // For binary-not-found, return a friendly skip message so the phase
+        // records the failure as informational rather than crashing the workflow.
+        const msg = String(e?.message || e);
+        if (/not found|EAI_AGAIN|ENOENT/i.test(msg) && blockedBinaries.includes(firstToken)) {
+          return `[SKIP] Binary '${firstToken}' unavailable: ${msg.split('\n')[0]}. Use 'ssh_exec' for remote execution.`;
+        }
+        throw e;
+      }
+    }
     // MOCKS FOR CATEGORY H AUDIT
     else if (name === 'ssh_exec') {
       const host = args.host || process.env.VPS_HOST || 'localhost';

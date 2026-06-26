@@ -1299,6 +1299,10 @@ Include:
 DO NOT skim over this. Ensure full, production-ready DevOps GitHub guidelines. Output should be at least 30,000 characters of robust GitHub setup details.`;
     }
     
+    // DOCKER COPY PATH RULES - prevents BuildKit cache key failures
+    if (phase.num === 9 || phase.num === 12) {
+      prompt += '\\n\\nCRITICAL DOCKERFILE RULES:\\n1. ALL COPY source paths MUST be relative (start with ./). Leading slashes WILL cause Docker build failures.\\n   CORRECT: COPY ./tsconfig.json ./app/\\n   WRONG:   COPY /tsconfig.json /app/\\n2. Start Dockerfile with: COPY package*.json ./ THEN npm ci THEN COPY . .\\n3. A leading slash in COPY source causes: failed to compute cache key: /file: not found\\n4. Generate .dockerignore excluding node_modules, dist, .git\n5. If tsconfig.json is needed but missing, add RUN npx tsc --init to generate it before build\\n';
+    }
     // Add strict port conflict rules for DevOps Phase
     if (phase.num === 9) {
       prompt += '\n\nCRITICAL DevOps CONSTRAINT: When writing \`docker-compose.yml\`, your app service MUST use \`expose: ["3000"]\` instead of \`ports: ["3000:3000"]\`. You MUST configure the proxy to use \`ports: ["80:80"]\`. DO NOT bind port 3000 to the host, as it will cause a fatal conflict with the host\'s existing server process. PostgreSQL MUST NOT bind 5432 to the host either (use expose: ["5432"]).';
@@ -1315,7 +1319,7 @@ DO NOT skim over this. Ensure full, production-ready DevOps GitHub guidelines. O
           );
 
           outputOut = await Promise.race([
-            askAI(prompt, apiUrl, apiKey, model, { maxTokens: phase.num === 6 ? 256000 : 64000, timeoutSeconds: 1800 }),
+            askAI(prompt, apiUrl, apiKey, model, { maxTokens: phase.num === 6 ? 256000 : 64000, timeoutSeconds: 1800, temperature: (phase.num === 9 || phase.num === 12) ? 0.3 : undefined }),
             timeoutPromise
           ]);
           outputOut = outputOut.split('\n').filter((l) => !l.includes('[Cost Warning:')).join('\n');
@@ -1336,6 +1340,16 @@ DO NOT skim over this. Ensure full, production-ready DevOps GitHub guidelines. O
               outputOut += '\n\n**Automated Action:** Wrote ' + fileCount + ' files to ' + projectDir;
             }
 
+            // Validate Dockerfile COPY paths for Phase 9 and 12
+            if (phase.num === 9 || phase.num === 12) {
+              try {
+                const { execSync } = await import('child_process');
+                const result = execSync(`python3 src/lib/dockerfile_fixer.py ${projectDir}`, { encoding: 'utf8', cwd: '/root/.hermes/atom-live' });
+                outputOut += '\n[Dockerfile Fixer]: ' + result.trim();
+              } catch (e: any) {
+                outputOut += '\n[Dockerfile Fixer]: ERROR - ' + (e.stderr || e.message);
+              }
+            }
             // Validate server.ts was generated for Phase 6
             if (phase.num === 6) {
               const serverPath = pt.join(projectDir, 'src', 'server.ts');
@@ -1835,6 +1849,10 @@ DO NOT skim over this. Ensure full, production-ready DevOps GitHub guidelines. O
       }
       
     // Add strict port conflict rules for DevOps Phase
+    // DOCKER COPY PATH RULES - prevents BuildKit cache key failures
+    if (phase.num === 9 || phase.num === 12) {
+      prompt += '\\n\\nCRITICAL DOCKERFILE RULES:\\n1. ALL COPY source paths MUST be relative (start with ./). Leading slashes WILL cause Docker build failures.\\n   CORRECT: COPY ./tsconfig.json ./app/\\n   WRONG:   COPY /tsconfig.json /app/\\n2. Start Dockerfile with: COPY package*.json ./ THEN npm ci THEN COPY . .\\n3. A leading slash in COPY source causes: failed to compute cache key: /file: not found\\n4. Generate .dockerignore excluding node_modules, dist, .git\n5. If tsconfig.json is needed but missing, add RUN npx tsc --init to generate it before build\\n';
+    }
     if (phaseInfo.num === 9) {
       prompt += '\n\nCRITICAL DevOps CONSTRAINT: When writing \`docker-compose.yml\`, your app service MUST use \`expose: ["3000"]\` instead of \`ports: ["3000:3000"]\`. You MUST configure the proxy to use \`ports: ["80:80"]\`. DO NOT bind port 3000 to the host, as it will cause a fatal conflict with the host\'s existing server process. PostgreSQL MUST NOT bind 5432 to the host either (use expose: ["5432"]).';
     }
@@ -1850,7 +1868,7 @@ DO NOT skim over this. Ensure full, production-ready DevOps GitHub guidelines. O
           );
 
           outputOut = await Promise.race([
-            askAI(prompt, apiUrl, apiKey, model, { maxTokens: phaseInfo.num === 6 ? 256000 : 64000, timeoutSeconds: 1800 }),
+            askAI(prompt, apiUrl, apiKey, model, { maxTokens: phaseInfo.num === 6 ? 256000 : 64000, timeoutSeconds: 1800, temperature: (phaseInfo.num === 9 || phaseInfo.num === 12) ? 0.3 : undefined }),
             timeoutPromise
           ]);
           outputOut = outputOut.split('\n').filter((l) => !l.includes('[Cost Warning:')).join('\n');
@@ -1873,6 +1891,16 @@ DO NOT skim over this. Ensure full, production-ready DevOps GitHub guidelines. O
 
             // Validate server.ts was generated for Phase 6
             if (phaseInfo.num === 6) {
+            // Validate Dockerfile COPY paths for Phase 9 and 12
+            if (phase.num === 9 || phase.num === 12) {
+              try {
+                const { execSync } = await import('child_process');
+                const result = execSync(`python3 src/lib/dockerfile_fixer.py ${projectDir}`, { encoding: 'utf8', cwd: '/root/.hermes/atom-live' });
+                outputOut += '\n[Dockerfile Fixer]: ' + result.trim();
+              } catch (e: any) {
+                outputOut += '\n[Dockerfile Fixer]: ERROR - ' + (e.stderr || e.message);
+              }
+            }
               const serverPath = pt.join(projectDir, 'src', 'server.ts');
               if (!fs.existsSync(serverPath)) {
                 outputOut += '\n\n⚠️ MISSING src/server.ts — regenerating with strict prompt...';

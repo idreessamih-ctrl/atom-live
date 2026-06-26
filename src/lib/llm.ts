@@ -95,7 +95,7 @@ function hashPrompt(prompt: string, model: string): string {
   return hash.toString();
 }
 
-export async function askAI(prompt: string, apiUrlOverride?: string, apiKeyOverride?: string, modelOverride?: string, options?: { maxTokens?: number, timeoutSeconds?: number }): Promise<string> {
+export async function askAI(prompt: string, apiUrlOverride?: string, apiKeyOverride?: string, modelOverride?: string, options?: { maxTokens?: number, timeoutSeconds?: number, temperature?: number }): Promise<string> {
   const modelName = modelOverride || process.env.STUDIO_OLLAMA_MODEL || "llama3";
   const cacheKey = hashPrompt(prompt, modelName);
   
@@ -122,7 +122,7 @@ export async function askAI(prompt: string, apiUrlOverride?: string, apiKeyOverr
   }
 }
 
-async function doAskAI(prompt: string, apiUrlOverride?: string, apiKeyOverride?: string, modelOverride?: string, options?: { maxTokens?: number, timeoutSeconds?: number }): Promise<string> {
+async function doAskAI(prompt: string, apiUrlOverride?: string, apiKeyOverride?: string, modelOverride?: string, options?: { maxTokens?: number, timeoutSeconds?: number, temperature?: number }): Promise<string> {
   const llmUrl = apiUrlOverride || process.env.STUDIO_LLM_BASE_URL || process.env.STUDIO_OLLAMA_API_URL;
   const apiKey = (apiKeyOverride || process.env.STUDIO_LLM_API_KEY || process.env.STUDIO_OLLAMA_API_KEY || '').trim();
   const modelName = modelOverride || process.env.STUDIO_OLLAMA_MODEL || "llama3";
@@ -144,7 +144,7 @@ async function doAskAI(prompt: string, apiUrlOverride?: string, apiKeyOverride?:
     body = JSON.stringify({
       model: modelName,
       messages: [{ role: "user", content: prompt }],
-      temperature: 0.7,
+      temperature: options?.temperature ?? 0.7,
       max_tokens: options?.maxTokens || 16000
     });
   } else {
@@ -153,7 +153,7 @@ async function doAskAI(prompt: string, apiUrlOverride?: string, apiKeyOverride?:
       messages: [{ role: 'user', content: prompt }],
       stream: false,
       options: {
-        temperature: 0.7,
+        temperature: options?.temperature ?? 0.7,
         num_predict: options?.maxTokens || 16000
       }
     });
